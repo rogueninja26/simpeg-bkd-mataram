@@ -75,4 +75,13 @@ class Pegawai extends Model
         return $this->hasOne(RiwayatPangkat::class, 'pegawai_id')
                     ->where('is_aktif', true);
     }
+    public function jabatanAktif()
+    {
+        return $this->belongsTo(MasterJabatan::class, 'jabatan_aktif_id');
+    }
+
+    public function unitKerjaAktif()
+    {
+        return $this->belongsTo(MasterUnitKerja::class, 'unit_kerja_aktif_id');
+    }
 }

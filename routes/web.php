@@ -8,7 +8,8 @@ use App\Http\Controllers\PegawaiController;
 use App\Http\Controllers\Monitoring\KontrakKerjaController;
 use App\Http\Controllers\Monitoring\KgbController;
 use App\Http\Controllers\Monitoring\KenaikanPangkatController;
-use App\Http\Controllers\CutiPresensiController; // <-- TAMBAHKAN INI
+use App\Http\Controllers\CutiPresensiController;
+use App\Http\Controllers\SppdController; // <-- 1. TAMBAHKAN IMPORT INI
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -102,7 +103,7 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // 4. Modul Cuti, Izin & Presensi (Tahap 3) <-- TAMBAHKAN BLOK INI
+    // 4. Modul Cuti, Izin & Presensi (Tahap 3)
     Route::prefix('cuti-presensi')->name('cuti-presensi.')->group(function () {
         // Semua Role bisa melihat & mengajukan cuti mandiri
         Route::get('/', [CutiPresensiController::class, 'index'])->name('index');
@@ -118,4 +119,24 @@ Route::middleware('auth')->group(function () {
             Route::post('/rekap-bulanan', [CutiPresensiController::class, 'storeRekapPresensi'])->name('rekap.store');
         });
     });
+
+    // 5. Modul Perjalanan Dinas / SPPD (Tahap 4) <-- 2. TAMBAHKAN BLOK INI
+    Route::prefix('sppd')->name('sppd.')->group(function () {
+        // Semua Role bisa melihat daftar SPPD (Pegawai otomatis difilter hanya SPPD miliknya via scopeAccessibleBy)
+        Route::get('/', [SppdController::class, 'index'])->name('index');
+
+        // Akses Buat, Edit & Hapus SPT/SPPD (Khusus SuperAdmin & Operator_Kepegawaian)
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
+            Route::get('/create', [SppdController::class, 'create'])->name('create');
+            Route::post('/', [SppdController::class, 'store'])->name('store');
+            Route::get('/{sppd}/edit', [SppdController::class, 'edit'])->name('edit');
+            Route::put('/{sppd}', [SppdController::class, 'update'])->name('update');
+            Route::delete('/{sppd}', [SppdController::class, 'destroy'])->name('destroy');
+        });
+
+        // Akses Detail & Cetak SPT (Semua Role sesuai kepemilikan)
+        Route::get('/{sppd}/cetak-spt', [SppdController::class, 'cetakSpt'])->name('cetak-spt');
+        Route::get('/{sppd}', [SppdController::class, 'show'])->name('show');
+    });
+
 });

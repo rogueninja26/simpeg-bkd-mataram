@@ -172,7 +172,7 @@
                     <span class="truncate">Cuti, Izin & Presensi</span>
                 </a>
 
-                <a href="#"
+                <a href="{{ route('sppd.index') }}"
                    class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
                     <span class="material-symbols-outlined text-[20px]">flight_takeoff</span>
                     <span class="truncate">Perjalanan Dinas (SPPD)</span>
