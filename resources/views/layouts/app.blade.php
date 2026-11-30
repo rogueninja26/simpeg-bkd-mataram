@@ -163,6 +163,11 @@
                         <span class="material-symbols-outlined text-[20px]">military_tech</span>
                         <span class="truncate">Riwayat Pangkat Saya</span>
                     </a>
+                    <a href="{{ route('penghasilan.slip-saya') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('penghasilan.slip-saya', 'penghasilan.show') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">receipt_long</span>
+                        <span class="truncate">Slip TPP / Honor Saya</span>
+                    </a>
                 @endif
 
                 {{-- 4. MENU OPERASIONAL HARIAN (Semua Peran) --}}
@@ -173,15 +178,15 @@
                 </a>
 
                 <a href="{{ route('sppd.index') }}"
-                   class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
+                   class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('sppd.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                     <span class="material-symbols-outlined text-[20px]">flight_takeoff</span>
                     <span class="truncate">Perjalanan Dinas (SPPD)</span>
                 </a>
 
                 {{-- 5. MENU KEUANGAN / TPP (SuperAdmin, Operator_Kepegawaian, Pimpinan) --}}
                 @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
-                    <a href="#"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
+                    <a href="{{ route('penghasilan.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('penghasilan.index', 'penghasilan.show') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">payments</span>
                         <span class="truncate">Rekap TPP & Honorarium</span>
                     </a>

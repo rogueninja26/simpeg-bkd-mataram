@@ -9,7 +9,8 @@ use App\Http\Controllers\Monitoring\KontrakKerjaController;
 use App\Http\Controllers\Monitoring\KgbController;
 use App\Http\Controllers\Monitoring\KenaikanPangkatController;
 use App\Http\Controllers\CutiPresensiController;
-use App\Http\Controllers\SppdController; // <-- 1. TAMBAHKAN IMPORT INI
+use App\Http\Controllers\SppdController;
+use App\Http\Controllers\PenghasilanController; // <-- 1. IMPORT TAHAP 5
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -120,9 +121,9 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // 5. Modul Perjalanan Dinas / SPPD (Tahap 4) <-- 2. TAMBAHKAN BLOK INI
+    // 5. Modul Perjalanan Dinas / SPPD (Tahap 4)
     Route::prefix('sppd')->name('sppd.')->group(function () {
-        // Semua Role bisa melihat daftar SPPD (Pegawai otomatis difilter hanya SPPD miliknya via scopeAccessibleBy)
+        // Semua Role bisa melihat daftar SPPD
         Route::get('/', [SppdController::class, 'index'])->name('index');
 
         // Akses Buat, Edit & Hapus SPT/SPPD (Khusus SuperAdmin & Operator_Kepegawaian)
@@ -137,6 +138,30 @@ Route::middleware('auth')->group(function () {
         // Akses Detail & Cetak SPT (Semua Role sesuai kepemilikan)
         Route::get('/{sppd}/cetak-spt', [SppdController::class, 'cetakSpt'])->name('cetak-spt');
         Route::get('/{sppd}', [SppdController::class, 'show'])->name('show');
+    });
+
+    // 6. Modul Rekap TPP & Honorarium Bulanan (Tahap 5) <-- 2. BLOK ROUTE TAHAP 5
+    Route::prefix('penghasilan')->name('penghasilan.')->group(function () {
+
+        // Akses khusus Pegawai melihat slip penghasilan pribadi
+        Route::middleware(['role:Pegawai,Operator_Kepegawaian,Pimpinan,SuperAdmin'])->group(function () {
+            Route::get('/slip-saya', [PenghasilanController::class, 'slipSaya'])->name('slip-saya');
+            Route::get('/{rekap}/detail', [PenghasilanController::class, 'show'])->name('show');
+        });
+
+        // Akses Monitoring, Cetak Nominatif & Persetujuan Pencairan (Operator, Pimpinan, SuperAdmin)
+        Route::middleware(['role:SuperAdmin,Operator_Kepegawaian,Pimpinan'])->group(function () {
+            Route::get('/', [PenghasilanController::class, 'index'])->name('index');
+            Route::get('/cetak-nominatif', [PenghasilanController::class, 'cetakNominatif'])->name('cetak-nominatif');
+            Route::patch('/{rekap}/status', [PenghasilanController::class, 'ubahStatus'])->name('ubah-status');
+            Route::post('/status-massal', [PenghasilanController::class, 'ubahStatusMassal'])->name('ubah-status-massal');
+        });
+
+        // Akses Generate & Koreksi Komponen Perhitungan (Operator Kepegawaian & SuperAdmin)
+        Route::middleware(['role:SuperAdmin,Operator_Kepegawaian'])->group(function () {
+            Route::post('/generate', [PenghasilanController::class, 'generate'])->name('generate');
+            Route::put('/{rekap}', [PenghasilanController::class, 'update'])->name('update');
+        });
     });
 
 });
