@@ -16,6 +16,9 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="{{ asset('js/tailwind-config.js') }}"></script>
 
+    <!-- Alpine.js untuk Interaksi Modal & Tab (Tahap 6) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
     <style>
         @layer base {
             html, body { margin: 0; padding: 0; }
@@ -23,6 +26,7 @@
             main > :first-child { margin-top: 0 !important; }
             main > :last-child { margin-bottom: 0 !important; }
         }
+        [x-cloak] { display: none !important; }
         ::-webkit-scrollbar { display: none; }
     </style>
     @stack('styles')
@@ -72,7 +76,7 @@
             </div>
 
             <!-- Navigasi Dinamis Berdasarkan Peran -->
-            <nav class="px-space-sm flex flex-col gap-space-xs">
+            <nav class="px-space-sm flex flex-col gap-space-xs pb-space-md">
 
                 {{-- 1. MENU DASHBOARD (Semua Peran) --}}
                 <a href="{{ route('dashboard') }}"
@@ -192,20 +196,28 @@
                     </a>
                 @endif
 
-                {{-- 6. MENU ADMINISTRASI SISTEM (Khusus SuperAdmin) --}}
+                {{-- 6. MENU ADMINISTRASI SISTEM (Khusus SuperAdmin - Tahap 6) --}}
                 @if($userRole === 'SuperAdmin')
                     <div class="px-space-sm pt-space-md pb-space-xs">
                         <span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Administrasi Sistem</span>
                     </div>
-                    <a href="#"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
+
+                    <a href="{{ route('admin.users.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.users.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>
                         <span class="truncate">Manajemen Akun & Peran</span>
                     </a>
-                    <a href="#"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
+
+                    <a href="{{ route('admin.master.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.master.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">database</span>
                         <span class="truncate">Master Referensi BKN</span>
+                    </a>
+
+                    <a href="{{ route('admin.audit-logs.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.audit-logs.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">history_edu</span>
+                        <span class="truncate">Audit Logs Global</span>
                     </a>
                 @endif
             </nav>
@@ -370,10 +382,17 @@
         </header>
 
         <!-- KONTEN DINAMIS -->
-        <main class="w-full pt-20 px-space-md lg:px-gutter-desktop flex-1 bg-surface">
+        <main class="w-full pt-20 pb-8 px-space-md lg:px-gutter-desktop flex-1 bg-surface">
             @if(session('success'))
                 <div class="mb-space-md p-space-md rounded-xl bg-secondary-container text-on-secondary-container font-label-md flex items-center justify-between">
                     <span>{{ session('success') }}</span>
+                    <button type="button" onclick="this.parentElement.remove()" class="text-xs font-bold">Tutup</button>
+                </div>
+            @endif
+
+            @if(session('error'))
+                <div class="mb-space-md p-space-md rounded-xl bg-error-container text-on-error-container font-label-md flex items-center justify-between">
+                    <span>{{ session('error') }}</span>
                     <button type="button" onclick="this.parentElement.remove()" class="text-xs font-bold">Tutup</button>
                 </div>
             @endif

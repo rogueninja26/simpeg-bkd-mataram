@@ -10,7 +10,10 @@ use App\Http\Controllers\Monitoring\KgbController;
 use App\Http\Controllers\Monitoring\KenaikanPangkatController;
 use App\Http\Controllers\CutiPresensiController;
 use App\Http\Controllers\SppdController;
-use App\Http\Controllers\PenghasilanController; // <-- 1. IMPORT TAHAP 5
+use App\Http\Controllers\PenghasilanController;
+use App\Http\Controllers\Admin\UserAccountController;      // <-- TAMBAHAN TAHAP 6 (1)
+use App\Http\Controllers\Admin\MasterReferensiController;  // <-- TAMBAHAN TAHAP 6 (2)
+use App\Http\Controllers\Admin\AuditLogController;         // <-- TAMBAHAN TAHAP 6 (3)
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -140,7 +143,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/{sppd}', [SppdController::class, 'show'])->name('show');
     });
 
-    // 6. Modul Rekap TPP & Honorarium Bulanan (Tahap 5) <-- 2. BLOK ROUTE TAHAP 5
+    // 6. Modul Rekap TPP & Honorarium Bulanan (Tahap 5)
     Route::prefix('penghasilan')->name('penghasilan.')->group(function () {
 
         // Akses khusus Pegawai melihat slip penghasilan pribadi
@@ -163,5 +166,27 @@ Route::middleware('auth')->group(function () {
             Route::put('/{rekap}', [PenghasilanController::class, 'update'])->name('update');
         });
     });
+
+    // 7. Modul Administrasi Sistem (Tahap 6 - Khusus SuperAdmin) <-- BLOK BARU TAHAP 6
+    Route::middleware('role:SuperAdmin')
+        ->prefix('admin-sistem')
+        ->name('admin.')
+        ->group(function () {
+            // Manajemen Akun & Peran
+            Route::get('/users', [UserAccountController::class, 'index'])->name('users.index');
+            Route::post('/users', [UserAccountController::class, 'store'])->name('users.store');
+            Route::put('/users/{user}', [UserAccountController::class, 'update'])->name('users.update');
+            Route::patch('/users/{user}/toggle-active', [UserAccountController::class, 'toggleActive'])->name('users.toggle-active');
+            Route::patch('/users/{user}/reset-password', [UserAccountController::class, 'resetPassword'])->name('users.reset-password');
+
+            // Master Referensi BKN
+            Route::get('/master-referensi', [MasterReferensiController::class, 'index'])->name('master.index');
+            Route::post('/master-referensi', [MasterReferensiController::class, 'store'])->name('master.store');
+            Route::put('/master-referensi/{id}', [MasterReferensiController::class, 'update'])->name('master.update');
+            Route::delete('/master-referensi/{id}', [MasterReferensiController::class, 'destroy'])->name('master.destroy');
+
+            // Peninjau Audit Logs Global
+            Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+        });
 
 });

@@ -25,25 +25,17 @@ class User extends Authenticatable
     ];
 
     protected $casts = [
-        'is_active' => 'boolean',
+        'is_active'  => 'boolean',
         'last_login' => 'datetime',
     ];
 
-    // Relasi ke tabel roles
     public function role()
     {
         return $this->belongsTo(Role::class, 'role_id');
     }
 
-    // Relasi ke tabel pegawai
     public function pegawai()
     {
         return $this->hasOne(Pegawai::class, 'user_id');
-    }
-
-    // Helper untuk mengecek nama role dengan mudah
-    public function hasRole($roleName)
-    {
-        return $this->role && $this->role->nama_role === $roleName;
     }
 }
