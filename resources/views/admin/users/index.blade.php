@@ -148,9 +148,7 @@
 
             <form :action="formAction" method="POST" class="mt-4 space-y-4">
                 @csrf
-                <template x-if="isEdit">
-                    <input type="hidden" name="_method" value="PUT">
-                </template>
+                <input type="hidden" name="_method" value="PUT" :disabled="!isEdit">
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

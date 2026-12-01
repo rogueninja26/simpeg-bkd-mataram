@@ -3,6 +3,13 @@
 @section('title', 'Data Induk Pegawai & e-File - SIMPEG BKD Kota Mataram')
 
 @section('content')
+@php
+    $userRole = Auth::user()->role->nama_role ?? '';
+    $firstPeg = $pegawaiList->first() ?? ($arsipPegawaiList->first() ?? null);
+    $firstIsArsip = $pegawaiList->isEmpty() && $arsipPegawaiList->isNotEmpty();
+    $firstNama = $firstPeg ? trim(($firstPeg->gelar_depan ? $firstPeg->gelar_depan . ' ' : '') . $firstPeg->nama_lengkap . ($firstPeg->gelar_belakang ? ', ' . $firstPeg->gelar_belakang : '')) : 'Belum Ada Data Pegawai';
+@endphp
+
 <div class="flex flex-col w-full pb-space-2xl space-y-space-lg">
     <!-- Top Action & Context Banner -->
     <div class="w-full bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-space-md">
@@ -20,7 +27,7 @@
             </p>
         </div>
 
-        @if(in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']))
+        @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian']))
         <div class="flex flex-wrap items-center gap-space-sm w-full lg:w-auto">
             <button class="flex items-center gap-space-xs px-space-md py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-label-lg text-label-lg transition-colors shadow-sm" type="button">
                 <span class="material-symbols-outlined text-[18px]">file_download</span>
@@ -36,7 +43,7 @@
 
     <!-- Operational Filter & Multi-Status Tabs -->
     <div class="w-full bg-surface-container-lowest rounded-xl p-space-md shadow-sm space-y-space-md">
-        <div class="flex items-center gap-space-xs overflow-x-auto pb-1 scrollbar-none">
+        <div class="flex flex-wrap items-center gap-space-xs overflow-x-auto pb-1 scrollbar-none">
             <button class="status-tab-btn flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-container text-on-primary font-label-lg text-label-lg transition-all shrink-0" onclick="filterStatus('all', this)" type="button">
                 <span>Semua Status</span>
                 <span class="px-2 py-0.5 rounded-full bg-surface-container-lowest/20 font-label-sm text-xs">{{ $statistik['total'] ?? 0 }}</span>
@@ -56,6 +63,13 @@
             <button class="status-tab-btn flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container text-on-surface-variant hover:text-on-surface font-label-lg text-label-lg transition-all shrink-0" onclick="filterStatus('kontrak', this)" type="button">
                 <span>Tenaga Kontrak / PJLP</span>
                 <span class="px-2 py-0.5 rounded-full bg-surface-container-high font-label-sm text-xs">{{ $statistik['kontrak'] ?? 0 }}</span>
+            </button>
+
+            <!-- TAB BARU: Arsip / Non-Aktif -->
+            <button class="status-tab-btn flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 font-label-lg text-label-lg transition-all shrink-0 ml-auto" onclick="filterStatus('arsip', this)" type="button">
+                <span class="material-symbols-outlined text-[18px]">inventory_2</span>
+                <span>Arsip / Non-Aktif</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-label-sm text-xs">{{ $statistik['arsip'] ?? 0 }}</span>
             </button>
         </div>
 
@@ -90,8 +104,8 @@
         <div class="xl:col-span-4 bg-surface-container-lowest rounded-xl p-space-md shadow-sm space-y-space-sm">
             <div class="flex items-center justify-between pb-space-xs">
                 <div class="flex items-center gap-space-xs">
-                    <span class="font-label-lg text-label-lg text-primary font-bold">Daftar Pegawai</span>
-                    <span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
+                    <span class="font-label-lg text-label-lg text-primary font-bold" id="listHeaderTitle">Daftar Pegawai</span>
+                    <span id="listCountBadge" class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-[11px] font-bold">
                         {{ isset($pegawaiList) ? $pegawaiList->count() : 0 }} Record
                     </span>
                 </div>
@@ -99,14 +113,16 @@
             </div>
 
             <div class="space-y-space-xs max-h-[820px] overflow-y-auto pr-1" id="daftarPegawaiContainer">
+                {{-- 1. DAFTAR PEGAWAI AKTIF --}}
                 @forelse($pegawaiList as $index => $peg)
                     @php
                         $namaTampil = trim(($peg->gelar_depan ? $peg->gelar_depan . ' ' : '') . $peg->nama_lengkap . ($peg->gelar_belakang ? ', ' . $peg->gelar_belakang : ''));
                         $inisial = strtoupper(substr($peg->nama_lengkap, 0, 2));
                         $jumlahDok = $dokumenCounts[$peg->id] ?? 0;
                     @endphp
-                    <div class="personnel-card p-space-sm rounded-xl {{ $index === 0 ? 'active-card bg-surface-container-high/80 shadow-sm' : 'bg-surface hover:bg-surface-container-low' }} text-on-surface cursor-pointer transition-all flex items-start gap-space-sm"
+                    <div class="personnel-card active-employee-card p-space-sm rounded-xl {{ $index === 0 ? 'active-card bg-surface-container-high/80 shadow-sm' : 'bg-surface hover:bg-surface-container-low' }} text-on-surface cursor-pointer transition-all flex items-start gap-space-sm"
                          onclick="selectPersonnelFromDb(this)"
+                         data-is-arsip="0"
                          data-id="{{ $peg->id }}"
                          data-nama="{{ $namaTampil }}"
                          data-nama-raw="{{ $peg->nama_lengkap }}"
@@ -131,7 +147,10 @@
                          data-email="{{ $peg->email ?? '-' }}"
                          data-alamat="{{ $peg->alamat_domisili ?? '-' }}"
                          data-kelas="{{ $peg->kelas_jabatan ?? '-' }}"
-                         data-tpp="{{ number_format($peg->pagu_tpp_dasar ?? 0, 0, ',', '.') }}">
+                         data-tpp="{{ number_format($peg->pagu_tpp_dasar ?? 0, 0, ',', '.') }}"
+                         data-alasan-nonaktif=""
+                         data-deleted-at=""
+                         data-diarsipkan-oleh="">
                         <div class="w-12 h-12 rounded-xl bg-primary-container text-on-primary flex items-center justify-center font-headline-sm shrink-0">
                             {{ $inisial }}
                         </div>
@@ -152,19 +171,102 @@
                         </div>
                     </div>
                 @empty
-                    <div class="p-space-md text-center text-on-surface-variant font-body-sm">
+                    <div id="emptyActiveMessage" class="p-space-md text-center text-on-surface-variant font-body-sm">
                         Data pegawai aktif belum ditemukan di database.
                     </div>
                 @endforelse
+
+                {{-- 2. DAFTAR PEGAWAI ARSIP / NON-AKTIF --}}
+                @foreach($arsipPegawaiList ?? [] as $arsip)
+                    @php
+                        $namaArsip = trim(($arsip->gelar_depan ? $arsip->gelar_depan . ' ' : '') . $arsip->nama_lengkap . ($arsip->gelar_belakang ? ', ' . $arsip->gelar_belakang : ''));
+                        $inisialArsip = strtoupper(substr($arsip->nama_lengkap, 0, 2));
+                        $tglArsip = $arsip->deleted_at ? \Carbon\Carbon::parse($arsip->deleted_at)->format('d/m/Y H:i') : '-';
+                    @endphp
+                    <div class="personnel-card arsip-employee-card p-space-sm rounded-xl bg-amber-50/60 hover:bg-amber-100/60 border border-amber-200/80 text-on-surface cursor-pointer transition-all flex-col gap-2"
+                         style="display: none;"
+                         onclick="selectPersonnelFromDb(this)"
+                         data-is-arsip="1"
+                         data-id="{{ $arsip->id }}"
+                         data-nama="{{ $namaArsip }}"
+                         data-nama-raw="{{ $arsip->nama_lengkap }}"
+                         data-gelar-depan="{{ $arsip->gelar_depan ?? '' }}"
+                         data-gelar-belakang="{{ $arsip->gelar_belakang ?? '' }}"
+                         data-gender="{{ $arsip->jenis_kelamin ?? 'L' }}"
+                         data-status="{{ $arsip->status_teks }}"
+                         data-nomor="{{ $arsip->nomor_induk ?? '' }}"
+                         data-unit="{{ $arsip->nama_unit ?? 'Belum Ditempatkan' }}"
+                         data-unit-id="{{ $arsip->unit_kerja_aktif_id ?? '' }}"
+                         data-jabatan="{{ $arsip->nama_jabatan ?? '-' }}"
+                         data-jabatan-id="{{ $arsip->jabatan_aktif_id ?? '' }}"
+                         data-pola="-"
+                         data-pola-id="{{ $arsip->pola_kerja_id ?? '' }}"
+                         data-nik="{{ $arsip->nik ?? '-' }}"
+                         data-npwp="{{ $arsip->npwp ?? '-' }}"
+                         data-tempat-lahir="{{ $arsip->tempat_lahir ?? '' }}"
+                         data-tgl-lahir="{{ $arsip->tgl_lahir ?? '' }}"
+                         data-tmt-masuk="{{ $arsip->tmt_awal_masuk ?? '' }}"
+                         data-ttl="{{ ($arsip->tempat_lahir ?? '-') . ', ' . ($arsip->tgl_lahir ?? '-') }}"
+                         data-hp="{{ $arsip->no_hp ?? '-' }}"
+                         data-email="{{ $arsip->email ?? '-' }}"
+                         data-alamat="{{ $arsip->alamat_domisili ?? '-' }}"
+                         data-kelas="-"
+                         data-tpp="0"
+                         data-alasan-nonaktif="{{ $arsip->alasan_nonaktif ?? '-' }}"
+                         data-deleted-at="{{ $tglArsip }}"
+                         data-diarsipkan-oleh="{{ $arsip->diarsipkan_oleh ?? '-' }}">
+                        <div class="flex items-start gap-space-sm w-full">
+                            <div class="w-12 h-12 rounded-xl bg-amber-600 text-white flex items-center justify-center font-headline-sm shrink-0">
+                                {{ $inisialArsip }}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center justify-between gap-1">
+                                    <h4 class="font-headline-sm text-[14px] text-slate-800 font-bold truncate leading-tight">{{ $namaArsip }}</h4>
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 font-label-sm text-[10px] font-bold uppercase shrink-0">
+                                        NON-AKTIF
+                                    </span>
+                                </div>
+                                <div class="font-tabular-data text-[11px] text-slate-600 mt-0.5">
+                                    ID: {{ $arsip->nomor_induk ?? $arsip->nik }} • {{ $arsip->status_teks }}
+                                </div>
+                                <div class="text-[11px] text-slate-500 truncate mt-1">
+                                    {{ $arsip->nama_unit ?? '-' }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="w-full pt-1.5 border-t border-amber-200/70 flex items-center justify-between text-[11px] text-amber-900">
+                            <span class="truncate max-w-[210px]" title="{{ $arsip->alasan_nonaktif }}">
+                                <strong>Alasan:</strong> {{ $arsip->alasan_nonaktif ?? '-' }}
+                            </span>
+                            <span class="text-[10px] text-slate-500 shrink-0">{{ $tglArsip }}</span>
+                        </div>
+                    </div>
+                @endforeach
+
+                <div id="emptyArsipMessage" style="display: none;" class="p-space-md text-center text-on-surface-variant font-body-sm">
+                    Belum ada data pegawai yang diarsipkan.
+                </div>
             </div>
         </div>
 
         <!-- RIGHT: Active Detail Dossier Profile & e-File -->
-        @php
-            $firstPeg = $pegawaiList->first();
-            $firstNama = $firstPeg ? trim(($firstPeg->gelar_depan ? $firstPeg->gelar_depan . ' ' : '') . $firstPeg->nama_lengkap . ($firstPeg->gelar_belakang ? ', ' . $firstPeg->gelar_belakang : '')) : 'Belum Ada Data Pegawai';
-        @endphp
         <div class="xl:col-span-8 space-y-space-md">
+            <!-- Banner Info Khusus Jika Pegawai Berstatus Arsip / Non-Aktif -->
+            <div id="bannerInfoArsip" class="hidden w-full rounded-xl bg-amber-50 border border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3">
+                    <span class="material-symbols-outlined text-amber-700 text-[24px] mt-0.5">inventory_2</span>
+                    <div>
+                        <h4 class="text-sm font-bold text-amber-900">Status Pegawai: Non-Aktif / Diarsipkan</h4>
+                        <p class="text-xs text-amber-800 mt-0.5">
+                            <strong>Alasan:</strong> <span id="detailAlasanNonaktif">-</span>
+                        </p>
+                        <p class="text-[11px] text-amber-700 mt-0.5">
+                            Diarsipkan pada <span id="detailDeletedAt">-</span> oleh <span id="detailDiarsipkanOleh">-</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             <!-- Card 1: Profil Induk -->
             <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
                 <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-space-md pb-space-sm">
@@ -192,12 +294,39 @@
                         </div>
                     </div>
 
-                    @if(in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']) && $firstPeg)
-                    <div class="flex items-center gap-space-xs shrink-0 self-end md:self-center">
-                        <button onclick="openModalEdit()" class="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary font-label-md text-label-md flex items-center gap-1 shadow-sm transition-all" type="button">
+                    @if($firstPeg)
+                    <div class="flex flex-wrap items-center gap-space-xs shrink-0 self-end md:self-center">
+                        @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian']))
+                        <button id="btnEditProfil" onclick="openModalEdit()" class="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary font-label-md text-label-md flex items-center gap-1 shadow-sm transition-all" type="button">
                             <span class="material-symbols-outlined text-[18px]">edit_document</span>
                             <span>Edit Profil</span>
                         </button>
+                        @endif
+
+                        @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
+                        <button id="btnArsipkanPegawai" onclick="openModalArsip()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-label-md text-label-md flex items-center gap-1 shadow-sm transition-all" type="button">
+                            <span class="material-symbols-outlined text-[18px]">archive</span>
+                            <span>Arsipkan</span>
+                        </button>
+                        @endif
+
+                        @if(in_array($userRole, ['SuperAdmin', 'Pimpinan']))
+                        <form id="formRestorePegawai" action="{{ route('pegawai.restore', $firstPeg->id) }}" method="POST" class="hidden">
+                            @csrf
+                            @method('PATCH')
+                            <button type="submit" onclick="return confirm('Aktifkan kembali pegawai ini beserta akun login SIMPEG-nya?')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-label-md text-label-md flex items-center gap-1 shadow-sm transition-all">
+                                <span class="material-symbols-outlined text-[18px]">unarchive</span>
+                                <span>Pulihkan Data</span>
+                            </button>
+                        </form>
+                        @endif
+
+                        @if($userRole === 'SuperAdmin')
+                        <button id="btnHapusPermanen" onclick="openModalHapusPermanen()" class="px-3.5 py-2 rounded-xl bg-error hover:bg-error/90 text-on-error font-label-md text-label-md flex items-center gap-1 shadow-sm transition-all" type="button">
+                            <span class="material-symbols-outlined text-[18px]">delete_forever</span>
+                            <span>Hapus Permanen</span>
+                        </button>
+                        @endif
                     </div>
                     @endif
                 </div>
@@ -270,8 +399,8 @@
                         </p>
                     </div>
 
-                    @if(in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']))
-                    <button onclick="openModalUploadEfile()" type="button" class="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-md text-xs flex items-center gap-1.5 shadow-sm transition-all shrink-0">
+                    @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian']))
+                    <button id="btnUploadEfile" onclick="openModalUploadEfile()" type="button" class="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-md text-xs flex items-center gap-1.5 shadow-sm transition-all shrink-0">
                         <span class="material-symbols-outlined text-[18px]">upload_file</span>
                         <span>Unggah PDF e-File</span>
                     </button>
@@ -287,6 +416,9 @@
         </div>
     </div>
 </div>
+
+{{-- Datalist Kota/Kabupaten se-Indonesia (Dipakai oleh Tambah & Edit Pegawai) --}}
+<datalist id="list_kota_lahir"></datalist>
 
 {{-- Alert Flash Message --}}
 @if(session('success'))
@@ -310,6 +442,82 @@
     </div>
 @endif
 
+{{-- MODAL ARSIP / NON-AKTIF (SOFT DELETE) --}}
+@if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
+<div id="modalArsipPegawai" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-container-lowest rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+        <div class="px-6 py-4 border-b border-outline-variant/30 flex justify-between items-center bg-amber-50">
+            <div class="flex items-center gap-2 text-amber-900">
+                <span class="material-symbols-outlined text-[22px]">archive</span>
+                <h3 class="font-headline-sm text-base font-bold">Arsipkan Data Pegawai</h3>
+            </div>
+            <button type="button" onclick="closeModal('modalArsipPegawai')" class="text-slate-500 hover:text-slate-800 text-2xl leading-none">&times;</button>
+        </div>
+        <form id="formArsipPegawai" action="" method="POST" class="p-6 space-y-4">
+            @csrf
+            @method('DELETE')
+            <p class="text-xs text-on-surface-variant leading-relaxed">
+                Pegawai <strong id="arsipTargetNama" class="text-primary"></strong> akan dipindahkan ke tab <strong>Arsip / Non-Aktif</strong> dan akun login SIMPEG-nya dinonaktifkan. Seluruh riwayat TPP, Cuti, dan SPPD tetap terjaga untuk audit.
+            </p>
+            <div>
+                <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">
+                    Alasan Penonaktifan / Arsip <span class="text-error">*</span>
+                </label>
+                <textarea name="alasan_nonaktif" rows="3" required minlength="5" maxlength="500"
+                    class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-amber-500 focus:outline-none"
+                    placeholder="Contoh: Mutasi keluar ke OPD lain, Pensiun BUP, Meninggal dunia, atau Kontrak selesai..."></textarea>
+            </div>
+            <div class="pt-3 border-t border-outline-variant/30 flex justify-end gap-2">
+                <button type="button" onclick="closeModal('modalArsipPegawai')" class="px-4 py-2 rounded-xl bg-surface-container-high text-on-surface font-label-md text-sm hover:bg-surface-container-highest">Batal</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-label-md text-sm shadow-sm">Ya, Arsipkan Pegawai</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
+
+{{-- MODAL HAPUS PERMANEN (HARD DELETE - KHUSUS SUPERADMIN) --}}
+@if($userRole === 'SuperAdmin')
+<div id="modalHapusPermanen" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-surface-container-lowest rounded-2xl shadow-xl w-full max-w-md overflow-hidden border-t-4 border-error">
+        <div class="px-6 py-4 border-b border-outline-variant/30 flex justify-between items-center bg-error-container/30">
+            <div class="flex items-center gap-2 text-error">
+                <span class="material-symbols-outlined text-[22px]">warning</span>
+                <h3 class="font-headline-sm text-base font-bold">Hapus Permanen Data Pegawai</h3>
+            </div>
+            <button type="button" onclick="closeModal('modalHapusPermanen')" class="text-slate-500 hover:text-slate-800 text-2xl leading-none">&times;</button>
+        </div>
+        <form id="formHapusPermanen" action="" method="POST" class="p-6 space-y-4">
+            @csrf
+            @method('DELETE')
+            <div class="p-3 rounded-xl bg-error-container/40 text-on-error-container text-xs leading-relaxed">
+                <strong>PERINGATAN KERAS:</strong> Tindakan ini akan menghapus permanen profil <strong id="hapusTargetNama"></strong>, akun login, seluruh berkas PDF e-File di server, riwayat jabatan/pangkat/KGB/kontrak, serta rekap penghasilannya dan <strong>tidak dapat dibatalkan</strong>.
+            </div>
+            <div>
+                <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">
+                    Ketik ulang NIP / Nomor Induk (<span id="hapusTargetNipBadge" class="font-mono text-error font-bold"></span>) untuk konfirmasi:
+                </label>
+                <input type="text" name="konfirmasi_nip" required autocomplete="off"
+                    class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm font-mono text-on-surface focus:border-error focus:outline-none"
+                    placeholder="Ketik NIP / Nomor Induk di atas">
+            </div>
+            <div>
+                <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">
+                    Alasan Penghapusan Permanen (Tercatat di Audit Log) <span class="text-error">*</span>
+                </label>
+                <input type="text" name="alasan_hapus" required minlength="5" maxlength="500"
+                    class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-error focus:outline-none"
+                    placeholder="Contoh: Data dummy uji coba / salah input ganda">
+            </div>
+            <div class="pt-3 border-t border-outline-variant/30 flex justify-end gap-2">
+                <button type="button" onclick="closeModal('modalHapusPermanen')" class="px-4 py-2 rounded-xl bg-surface-container-high text-on-surface font-label-md text-sm hover:bg-surface-container-highest">Batal</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-error hover:bg-error/90 text-on-error font-label-md text-sm shadow-sm">Hapus Permanen</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
+
 {{-- MODAL TAMBAH PEGAWAI BARU --}}
 <div id="modalTambahPegawai" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -317,7 +525,7 @@
             <h3 class="font-headline-sm text-lg font-bold text-primary">Tambah Pegawai Baru</h3>
             <button type="button" onclick="closeModal('modalTambahPegawai')" class="text-on-surface-variant hover:text-on-surface text-2xl leading-none">&times;</button>
         </div>
-        <form action="{{ route('pegawai.store') }}" method="POST" class="p-6 space-y-4">
+        <form id="formTambahPegawai" action="{{ route('pegawai.store') }}" method="POST" class="p-6 space-y-4">
             @csrf
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -356,7 +564,10 @@
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Tempat Lahir <span class="text-error">*</span></label>
-                    <input type="text" name="tempat_lahir" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface" placeholder="Mataram">
+                    <input type="text" id="input_tempat_lahir" name="tempat_lahir" list="list_kota_lahir" required autocomplete="off"
+                        class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
+                        placeholder="Ketik nama kota/kabupaten...">
+                    <p class="mt-1 text-[11px] text-on-surface-variant">Ketik nama kota/kabupaten maka pilihan akan otomatis muncul.</p>
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Tanggal Lahir <span class="text-error">*</span></label>
@@ -408,9 +619,58 @@
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Email Kedinasan</label>
                     <input type="email" name="email" class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface" placeholder="nama@mataramkota.go.id">
                 </div>
-                <div class="md:col-span-2">
-                    <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Alamat Domisili</label>
-                    <textarea name="alamat_domisili" rows="2" class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface"></textarea>
+
+                {{-- BLOK ALAMAT DOMISILI TERSTRUKTUR --}}
+                <div class="md:col-span-2 border-t border-outline-variant/30 pt-4 mt-1 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="font-headline-sm text-sm font-bold text-primary">Alamat Domisili Lengkap</h4>
+                        <span class="text-[11px] text-on-surface-variant">Default NTB / Kota Mataram (dapat diganti)</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Provinsi <span class="text-error">*</span></label>
+                            <select id="select_provinsi" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none">
+                                <option value="">-- Memuat Provinsi... --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Kabupaten / Kota <span class="text-error">*</span></label>
+                            <select id="select_kota" required disabled class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60">
+                                <option value="">-- Pilih Kabupaten / Kota --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Kecamatan <span class="text-error">*</span></label>
+                            <select id="select_kecamatan" required disabled class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60">
+                                <option value="">-- Pilih Kecamatan --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Kelurahan / Desa <span class="text-error">*</span></label>
+                            <select id="select_kelurahan" required disabled class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60">
+                                <option value="">-- Pilih Kelurahan / Desa --</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Kode Pos</label>
+                            <input type="text" id="input_kodepos" placeholder="Otomatis terisi"
+                                class="w-full rounded-xl bg-surface-container-low border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none">
+                        </div>
+
+                        <div class="md:col-span-2">
+                            <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Detail Alamat (Nama Jalan, No. Rumah, RT/RW) <span class="text-error">*</span></label>
+                            <textarea id="input_alamat_detail" rows="2" required
+                                placeholder="Contoh: Jl. Pejanggik No. 12, Lingkungan Karang Jangkong, RT 002 / RW 004"
+                                class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"></textarea>
+                        </div>
+                    </div>
+
+                    <input type="hidden" id="alamat_domisili_gabungan" name="alamat_domisili">
                 </div>
             </div>
             <div class="pt-4 border-t border-outline-variant/30 flex justify-end gap-2">
@@ -468,7 +728,8 @@
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Tempat Lahir <span class="text-error">*</span></label>
-                    <input type="text" id="edit_tempat_lahir" name="tempat_lahir" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
+                    <input type="text" id="edit_tempat_lahir" name="tempat_lahir" list="list_kota_lahir" required autocomplete="off" class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
+                    <p class="mt-1 text-[11px] text-on-surface-variant">Ketik nama kota/kabupaten maka pilihan akan otomatis muncul.</p>
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Tanggal Lahir <span class="text-error">*</span></label>
@@ -625,6 +886,7 @@
 <script>
     const dokumenByPegawai = @json($dokumenByPegawai ?? []);
     const canVerifyEfile = @json(in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']));
+    let currentTabStatus = 'all';
 
     function openModal(id) {
         document.getElementById(id)?.classList.remove('hidden');
@@ -666,6 +928,27 @@
         document.getElementById('edit_alamat_domisili').value = (d.alamat && d.alamat !== '-') ? d.alamat : '';
 
         openModal('modalEditPegawai');
+    }
+
+    function openModalArsip() {
+        const activeCard = getActiveCard();
+        if (!activeCard) return;
+
+        const d = activeCard.dataset;
+        document.getElementById('formArsipPegawai').action = `/data-pegawai/${d.id}/archive`;
+        document.getElementById('arsipTargetNama').innerText = `${d.nama} (${d.nomor})`;
+        openModal('modalArsipPegawai');
+    }
+
+    function openModalHapusPermanen() {
+        const activeCard = getActiveCard();
+        if (!activeCard) return;
+
+        const d = activeCard.dataset;
+        document.getElementById('formHapusPermanen').action = `/data-pegawai/${d.id}/force-delete`;
+        document.getElementById('hapusTargetNama').innerText = d.nama;
+        document.getElementById('hapusTargetNipBadge').innerText = d.nomor;
+        openModal('modalHapusPermanen');
     }
 
     function openModalUploadEfile() {
@@ -764,6 +1047,8 @@
     }
 
     function filterStatus(status, btnElement) {
+        currentTabStatus = status;
+
         document.querySelectorAll('.status-tab-btn').forEach(btn => {
             btn.classList.remove('bg-primary-container', 'text-on-primary');
             btn.classList.add('bg-surface-container', 'text-on-surface-variant');
@@ -771,32 +1056,75 @@
         btnElement.classList.remove('bg-surface-container', 'text-on-surface-variant');
         btnElement.classList.add('bg-primary-container', 'text-on-primary');
 
+        let visibleCount = 0;
+        let firstVisibleCard = null;
+
         document.querySelectorAll('.personnel-card').forEach(card => {
+            const isArsip = card.dataset.isArsip === '1';
             const st = (card.dataset.status || '').toLowerCase();
-            if (status === 'all') {
-                card.style.display = 'flex';
+            let match = false;
+
+            if (status === 'arsip') {
+                match = isArsip;
+            } else if (isArsip) {
+                match = false;
+            } else if (status === 'all') {
+                match = true;
             } else if (status === 'pns') {
-                card.style.display = (st === 'pns' || st === 'cpns') ? 'flex' : 'none';
+                match = (st === 'pns' || st === 'cpns');
             } else if (status === 'pppk-penuh') {
-                card.style.display = st.includes('penuh') ? 'flex' : 'none';
+                match = st.includes('penuh');
             } else if (status === 'pppk-paruh') {
-                card.style.display = st.includes('paruh') ? 'flex' : 'none';
+                match = st.includes('paruh');
             } else if (status === 'kontrak') {
-                card.style.display = (!st.includes('pns') && !st.includes('pppk')) ? 'flex' : 'none';
+                match = (!st.includes('pns') && !st.includes('pppk'));
+            }
+
+            card.style.display = match ? 'flex' : 'none';
+            if (match) {
+                visibleCount++;
+                if (!firstVisibleCard) firstVisibleCard = card;
             }
         });
+
+        const listHeaderTitle = document.getElementById('listHeaderTitle');
+        const listCountBadge = document.getElementById('listCountBadge');
+        const emptyArsipMsg = document.getElementById('emptyArsipMessage');
+
+        if (listHeaderTitle) {
+            listHeaderTitle.innerText = status === 'arsip' ? 'Arsip Pegawai Non-Aktif' : 'Daftar Pegawai';
+        }
+        if (listCountBadge) {
+            listCountBadge.innerText = `${visibleCount} Record`;
+        }
+        if (emptyArsipMsg) {
+            emptyArsipMsg.style.display = (status === 'arsip' && visibleCount === 0) ? 'block' : 'none';
+        }
+
+        if (firstVisibleCard) {
+            selectPersonnelFromDb(firstVisibleCard);
+        }
     }
 
     function selectPersonnelFromDb(element) {
         document.querySelectorAll('.personnel-card').forEach(card => {
-            card.classList.remove('active-card', 'bg-surface-container-high/80', 'shadow-sm');
-            card.classList.add('bg-surface');
+            card.classList.remove('active-card', 'bg-surface-container-high/80', 'shadow-sm', 'ring-2', 'ring-amber-400');
+            if (card.dataset.isArsip !== '1') {
+                card.classList.add('bg-surface');
+            }
         });
-        element.classList.remove('bg-surface');
-        element.classList.add('active-card', 'bg-surface-container-high/80', 'shadow-sm');
+
+        if (element.dataset.isArsip === '1') {
+            element.classList.add('active-card', 'shadow-sm', 'ring-2', 'ring-amber-400');
+        } else {
+            element.classList.remove('bg-surface');
+            element.classList.add('active-card', 'bg-surface-container-high/80', 'shadow-sm');
+        }
 
         document.getElementById('detailNama').innerText = element.dataset.nama;
-        document.getElementById('detailStatus').innerText = element.dataset.status;
+        document.getElementById('detailStatus').innerText = element.dataset.isArsip === '1'
+            ? `${element.dataset.status} (NON-AKTIF)`
+            : element.dataset.status;
         document.getElementById('detailNomor').innerText = 'ID: ' + element.dataset.nomor;
         document.getElementById('detailUnit').innerText = element.dataset.unit;
         document.getElementById('detailNik').innerText = element.dataset.nik;
@@ -810,23 +1138,276 @@
         document.getElementById('detailKelas').innerText = 'Kelas ' + element.dataset.kelas;
         document.getElementById('detailTpp').innerText = 'Rp ' + element.dataset.tpp;
 
+        const isArsip = element.dataset.isArsip === '1';
+        const bannerArsip = document.getElementById('bannerInfoArsip');
+        const btnEdit = document.getElementById('btnEditProfil');
+        const btnArsip = document.getElementById('btnArsipkanPegawai');
+        const btnUpload = document.getElementById('btnUploadEfile');
+        const formRestore = document.getElementById('formRestorePegawai');
+
+        if (isArsip) {
+            bannerArsip?.classList.remove('hidden');
+            document.getElementById('detailAlasanNonaktif').innerText = element.dataset.alasanNonaktif || '-';
+            document.getElementById('detailDeletedAt').innerText = element.dataset.deletedAt || '-';
+            document.getElementById('detailDiarsipkanOleh').innerText = element.dataset.diarsipkanOleh || '-';
+
+            btnEdit?.classList.add('hidden');
+            btnArsip?.classList.add('hidden');
+            btnUpload?.classList.add('hidden');
+
+            if (formRestore) {
+                formRestore.classList.remove('hidden');
+                formRestore.action = `/data-pegawai/${element.dataset.id}/restore`;
+            }
+        } else {
+            bannerArsip?.classList.add('hidden');
+            btnEdit?.classList.remove('hidden');
+            btnArsip?.classList.remove('hidden');
+            btnUpload?.classList.remove('hidden');
+            formRestore?.classList.add('hidden');
+        }
+
         renderEfileList(element.dataset.id);
     }
 
     function searchPegawai() {
         const keyword = document.getElementById('pegawaiSearch').value.toLowerCase();
         document.querySelectorAll('.personnel-card').forEach(card => {
+            const isArsip = card.dataset.isArsip === '1';
+            if ((currentTabStatus === 'arsip' && !isArsip) || (currentTabStatus !== 'arsip' && isArsip)) {
+                card.style.display = 'none';
+                return;
+            }
             const text = card.innerText.toLowerCase();
             card.style.display = text.includes(keyword) ? 'flex' : 'none';
         });
     }
 
-    // Render daftar dokumen pegawai pertama saat halaman pertama kali dibuka
+    // =========================================================================
+    // INTEGRASI DATA WILAYAH LOKAL (/data/wilayah/*.json) - SUPPORT KEY "id" & "code"
+    // =========================================================================
+    function initWilayahLokal() {
+        const BASE_URL = '/data/wilayah';
+        const datalistKotaLahir = document.getElementById('list_kota_lahir');
+
+        const elProvinsi  = document.getElementById('select_provinsi');
+        const elKota      = document.getElementById('select_kota');
+        const elKecamatan = document.getElementById('select_kecamatan');
+        const elKelurahan = document.getElementById('select_kelurahan');
+        const elKodePos   = document.getElementById('input_kodepos');
+        const elDetail    = document.getElementById('input_alamat_detail');
+        const elGabungan  = document.getElementById('alamat_domisili_gabungan');
+        const formTambah  = document.getElementById('formTambahPegawai');
+
+        if (!elProvinsi) return;
+
+        function resetDropdown(selectEl, placeholderText) {
+            selectEl.innerHTML = `<option value="">${placeholderText}</option>`;
+            selectEl.disabled = true;
+        }
+
+        function updateAlamatGabungan() {
+            const provText = elProvinsi.options[elProvinsi.selectedIndex]?.text || '';
+            const kotaText = elKota.options[elKota.selectedIndex]?.text || '';
+            const kecText  = elKecamatan.options[elKecamatan.selectedIndex]?.text || '';
+            const kelText  = elKelurahan.options[elKelurahan.selectedIndex]?.text || '';
+            const kodePos  = (elKodePos.value || '').trim();
+            const detail   = (elDetail.value || '').trim();
+
+            const parts = [];
+            if (detail) parts.push(detail);
+            if (kelText && !kelText.startsWith('--')) parts.push(`Kel. ${kelText}`);
+            if (kecText && !kecText.startsWith('--')) parts.push(`Kec. ${kecText}`);
+            if (kotaText && !kotaText.startsWith('--')) parts.push(kotaText);
+            if (provText && !provText.startsWith('--')) parts.push(provText);
+
+            let hasil = parts.join(', ');
+            if (kodePos) hasil += ` ${kodePos}`;
+            elGabungan.value = hasil;
+        }
+
+        async function loadAllRegenciesForBirthplace(provinces) {
+            if (!datalistKotaLahir) return;
+            try {
+                const requests = provinces.map(prov => {
+                    const pId = prov.id || prov.code;
+                    return fetch(`${BASE_URL}/regencies/${pId}.json`)
+                        .then(r => r.ok ? r.json() : [])
+                        .catch(() => []);
+                });
+                const results = await Promise.all(requests);
+
+                const fragment = document.createDocumentFragment();
+                results.forEach(json => {
+                    const regencies = Array.isArray(json) ? json : (json.data || []);
+                    regencies.forEach(reg => {
+                        const option = document.createElement('option');
+                        const cleanName = reg.name.replace(/^(Kabupaten|Kota)\s+/i, '');
+                        option.value = cleanName;
+                        option.label = reg.name;
+                        fragment.appendChild(option);
+                    });
+                });
+                datalistKotaLahir.innerHTML = '';
+                datalistKotaLahir.appendChild(fragment);
+            } catch (error) {
+                console.error('Gagal memuat daftar kota tempat lahir:', error);
+            }
+        }
+
+        async function loadProvinsi() {
+            try {
+                const res = await fetch(`${BASE_URL}/provinces.json`);
+                const json = await res.json();
+                const provinces = Array.isArray(json) ? json : (json.data || []);
+
+                elProvinsi.innerHTML = '<option value="">-- Pilih Provinsi --</option>';
+                let defaultProvId = '';
+
+                provinces.forEach(item => {
+                    const id = String(item.id || item.code);
+                    const option = document.createElement('option');
+                    option.value = id;
+                    option.textContent = item.name;
+                    elProvinsi.appendChild(option);
+
+                    if (item.name.toUpperCase().includes('NUSA TENGGARA BARAT')) {
+                        defaultProvId = id;
+                    }
+                });
+
+                loadAllRegenciesForBirthplace(provinces);
+
+                if (defaultProvId) {
+                    elProvinsi.value = defaultProvId;
+                    await loadKota(defaultProvId, true);
+                }
+            } catch (error) {
+                console.error('Gagal memuat provinsi:', error);
+                elProvinsi.innerHTML = '<option value="">Gagal memuat data wilayah lokal</option>';
+            }
+        }
+
+        async function loadKota(provId, isInit = false) {
+            resetDropdown(elKota, '-- Memuat Kab/Kota... --');
+            resetDropdown(elKecamatan, '-- Pilih Kecamatan --');
+            resetDropdown(elKelurahan, '-- Pilih Kelurahan / Desa --');
+            elKodePos.value = '';
+            updateAlamatGabungan();
+
+            if (!provId) return;
+
+            try {
+                const res = await fetch(`${BASE_URL}/regencies/${provId}.json`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const json = await res.json();
+                const regencies = Array.isArray(json) ? json : (json.data || []);
+
+                elKota.innerHTML = '<option value="">-- Pilih Kabupaten / Kota --</option>';
+                let defaultKotaId = '';
+
+                regencies.forEach(item => {
+                    const id = String(item.id || item.code);
+                    const option = document.createElement('option');
+                    option.value = id;
+                    option.textContent = item.name;
+                    elKota.appendChild(option);
+
+                    if (item.name.toUpperCase().includes('KOTA MATARAM')) {
+                        defaultKotaId = id;
+                    }
+                });
+                elKota.disabled = false;
+
+                if (isInit && defaultKotaId) {
+                    elKota.value = defaultKotaId;
+                    await loadKecamatan(defaultKotaId);
+                }
+            } catch (error) {
+                console.error('Gagal memuat kota:', error);
+                resetDropdown(elKota, '-- Data Kab/Kota tidak ditemukan --');
+            }
+        }
+
+        async function loadKecamatan(kotaId) {
+            resetDropdown(elKecamatan, '-- Memuat Kecamatan... --');
+            resetDropdown(elKelurahan, '-- Pilih Kelurahan / Desa --');
+            elKodePos.value = '';
+            updateAlamatGabungan();
+
+            if (!kotaId) return;
+
+            try {
+                const res = await fetch(`${BASE_URL}/districts/${kotaId}.json`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const json = await res.json();
+                const districts = Array.isArray(json) ? json : (json.data || []);
+
+                elKecamatan.innerHTML = '<option value="">-- Pilih Kecamatan --</option>';
+                districts.forEach(item => {
+                    const option = document.createElement('option');
+                    option.value = String(item.id || item.code);
+                    option.textContent = item.name;
+                    elKecamatan.appendChild(option);
+                });
+                elKecamatan.disabled = false;
+            } catch (error) {
+                console.error('Gagal memuat kecamatan:', error);
+                resetDropdown(elKecamatan, '-- Data Kecamatan tidak ditemukan --');
+            }
+        }
+
+        async function loadKelurahan(kecId) {
+            resetDropdown(elKelurahan, '-- Memuat Kelurahan... --');
+            elKodePos.value = '';
+            updateAlamatGabungan();
+
+            if (!kecId) return;
+
+            try {
+                const res = await fetch(`${BASE_URL}/villages/${kecId}.json`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const json = await res.json();
+                const villages = Array.isArray(json) ? json : (json.data || []);
+
+                elKelurahan.innerHTML = '<option value="">-- Pilih Kelurahan / Desa --</option>';
+                villages.forEach(item => {
+                    const option = document.createElement('option');
+                    option.value = String(item.id || item.code);
+                    option.textContent = item.name;
+                    option.dataset.postal = item.postal_code || item.postal || '';
+                    elKelurahan.appendChild(option);
+                });
+                elKelurahan.disabled = false;
+            } catch (error) {
+                console.error('Gagal memuat kelurahan:', error);
+                resetDropdown(elKelurahan, '-- Data Kelurahan tidak ditemukan --');
+            }
+        }
+
+        elProvinsi.addEventListener('change', (e) => loadKota(e.target.value, false));
+        elKota.addEventListener('change', (e) => loadKecamatan(e.target.value));
+        elKecamatan.addEventListener('change', (e) => loadKelurahan(e.target.value));
+
+        elKelurahan.addEventListener('change', (e) => {
+            const selectedOption = e.target.options[e.target.selectedIndex];
+            elKodePos.value = selectedOption?.dataset.postal || '';
+            updateAlamatGabungan();
+        });
+
+        elKodePos.addEventListener('input', updateAlamatGabungan);
+        elDetail.addEventListener('input', updateAlamatGabungan);
+        formTambah?.addEventListener('submit', updateAlamatGabungan);
+
+        loadProvinsi();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const firstCard = getActiveCard();
         if (firstCard) {
-            renderEfileList(firstCard.dataset.id);
+            selectPersonnelFromDb(firstCard);
         }
+        initWilayahLokal();
     });
 </script>
 @endpush

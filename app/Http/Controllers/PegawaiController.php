@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 class PegawaiController extends Controller
 {
@@ -46,7 +47,24 @@ class PegawaiController extends Controller
                 'pk.target_jam_mingguan'
             )
             ->where('p.is_aktif', true)
+            ->whereNull('p.deleted_at')
             ->orderBy('p.nama_lengkap', 'asc')
+            ->get();
+
+        // Daftar pegawai non-aktif / arsip untuk tab Arsip
+        $arsipPegawaiList = DB::table('pegawai as p')
+            ->leftJoin('master_unit_kerja as u', 'p.unit_kerja_aktif_id', '=', 'u.id')
+            ->leftJoin('master_jabatan as j', 'p.jabatan_aktif_id', '=', 'j.id')
+            ->leftJoin('users as del_user', 'p.deleted_by', '=', 'del_user.id')
+            ->select(
+                'p.*',
+                DB::raw('CAST(p.status_kepegawaian AS TEXT) AS status_teks'),
+                'u.nama_unit',
+                'j.nama_jabatan',
+                'del_user.username_login as diarsipkan_oleh'
+            )
+            ->whereNotNull('p.deleted_at')
+            ->orderBy('p.deleted_at', 'desc')
             ->get();
 
         $allDokumen = DB::table('dokumen_efile as d')
@@ -79,6 +97,7 @@ class PegawaiController extends Controller
             'pppk_penuh' => $pegawaiList->filter(fn($p) => str_contains($p->status_teks, 'Penuh') || $p->status_teks === 'PPPK_PENUH')->count(),
             'pppk_paruh' => $pegawaiList->filter(fn($p) => str_contains($p->status_teks, 'Paruh') || $p->status_teks === 'PPPK_PARUH')->count(),
             'kontrak'    => $pegawaiList->filter(fn($p) => !in_array($p->status_teks, ['PNS', 'CPNS']) && !str_contains($p->status_teks, 'PPPK'))->count(),
+            'arsip'      => $arsipPegawaiList->count(),
         ];
 
         $unitKerjaList = DB::table('master_unit_kerja')->orderBy('nama_unit')->get();
@@ -87,6 +106,7 @@ class PegawaiController extends Controller
 
         return view('pegawai.index', compact(
             'pegawaiList',
+            'arsipPegawaiList',
             'dokumenCounts',
             'dokumenByPegawai',
             'statistik',
@@ -198,6 +218,147 @@ class PegawaiController extends Controller
             return back()
                 ->withInput()
                 ->with('error', 'Gagal memperbarui profil pegawai: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 1. SOFT DELETE / ARSIP NON-AKTIF (Superadmin, Operator Kepegawaian, Pimpinan)
+     */
+    public function archive(Request $request, $id)
+    {
+        $request->validate([
+            'alasan_nonaktif' => 'required|string|min:5|max:500',
+        ]);
+
+        $pegawai = Pegawai::with('user')->findOrFail($id);
+        $this->authorize('softDelete', $pegawai);
+
+        try {
+            DB::transaction(function () use ($pegawai, $request) {
+                $dataLama = $pegawai->toArray();
+
+                $pegawai->update([
+                    'is_aktif'        => false,
+                    'deleted_at'      => now(),
+                    'deleted_by'      => Auth::id(),
+                    'alasan_nonaktif' => $request->alasan_nonaktif,
+                ]);
+
+                if ($pegawai->user) {
+                    $pegawai->user->update(['is_active' => false]);
+                }
+
+                $this->catatAudit('ARCHIVE_PEGAWAI', 'pegawai', $pegawai->id, $dataLama, $pegawai->fresh()->toArray(), $request);
+            });
+
+            return redirect()
+                ->route('pegawai.index')
+                ->with('success', "Data pegawai {$pegawai->nama_lengkap} berhasil diarsipkan (Non-Aktif).");
+        } catch (\Exception $e) {
+            return back()->with('error', 'Gagal mengarsipkan data pegawai: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 2. RESTORE / PULIHKAN DATA ARSIP (Superadmin & Pimpinan)
+     */
+    public function restore(Request $request, $id)
+    {
+        $pegawai = Pegawai::withTrashed()->with('user')->findOrFail($id);
+        $this->authorize('restore', $pegawai);
+
+        try {
+            DB::transaction(function () use ($pegawai, $request) {
+                $dataLama = $pegawai->toArray();
+
+                $pegawai->update([
+                    'is_aktif'        => true,
+                    'deleted_at'      => null,
+                    'deleted_by'      => null,
+                    'alasan_nonaktif' => null,
+                ]);
+
+                if ($pegawai->user) {
+                    $pegawai->user->update(['is_active' => true]);
+                }
+
+                $this->catatAudit('RESTORE_PEGAWAI', 'pegawai', $pegawai->id, $dataLama, $pegawai->fresh()->toArray(), $request);
+            });
+
+            return redirect()
+                ->route('pegawai.index')
+                ->with('success', "Data pegawai {$pegawai->nama_lengkap} berhasil diaktifkan kembali.");
+        } catch (\Exception $e) {
+            return back()->with('error', 'Gagal memulihkan data pegawai: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 3. HARD DELETE / HAPUS PERMANEN (Khusus Superadmin)
+     */
+    public function forceDestroy(Request $request, $id)
+    {
+        $request->validate([
+            'konfirmasi_nip' => 'required|string',
+            'alasan_hapus'   => 'required|string|min:5|max:500',
+        ]);
+
+        $pegawai = Pegawai::withTrashed()
+            ->with(['user', 'dokumenEfile'])
+            ->findOrFail($id);
+
+        $this->authorize('forceDelete', $pegawai);
+
+        if ($request->konfirmasi_nip !== $pegawai->nomor_induk) {
+            return back()->with('error', 'Nomor Induk / NIP konfirmasi tidak sesuai! Penghapusan permanen dibatalkan.');
+        }
+
+        // Kumpulkan semua path berkas fisik sebelum record dihapus
+        $filesToDelete = array_filter([
+            $pegawai->foto_profil,
+            ...$pegawai->dokumenEfile->pluck('file_path')->toArray(),
+            ...DB::table('riwayat_pangkat')->where('pegawai_id', $pegawai->id)->pluck('file_sk_path')->toArray(),
+            ...DB::table('riwayat_jabatan')->where('pegawai_id', $pegawai->id)->pluck('file_sk_path')->toArray(),
+            ...DB::table('riwayat_kgb')->where('pegawai_id', $pegawai->id)->pluck('file_sk_path')->toArray(),
+            ...DB::table('riwayat_kontrak_kerja')->where('pegawai_id', $pegawai->id)->pluck('file_kontrak_path')->toArray(),
+            ...DB::table('riwayat_pendidikan')->where('pegawai_id', $pegawai->id)->pluck('file_ijazah_path')->toArray(),
+            ...DB::table('pengajuan_cuti_izin')->where('pegawai_id', $pegawai->id)->pluck('lampiran_bukti_path')->toArray(),
+            ...DB::table('pengajuan_cuti_izin')->where('pegawai_id', $pegawai->id)->pluck('file_surat_tte_path')->toArray(),
+        ]);
+
+        try {
+            DB::transaction(function () use ($pegawai, $request) {
+                $this->catatAudit(
+                    'HARD_DELETE_PEGAWAI',
+                    'pegawai',
+                    $pegawai->id,
+                    [
+                        'profil'       => $pegawai->toArray(),
+                        'alasan_hapus' => $request->alasan_hapus,
+                    ],
+                    null,
+                    $request
+                );
+
+                // Menghapus user otomatis me-cascade ke pegawai dan seluruh tabel riwayatnya
+                if ($pegawai->user) {
+                    $pegawai->user->delete();
+                } else {
+                    $pegawai->forceDelete();
+                }
+            });
+
+            foreach ($filesToDelete as $path) {
+                if (Storage::disk('public')->exists($path)) {
+                    Storage::disk('public')->delete($path);
+                }
+            }
+
+            return redirect()
+                ->route('pegawai.index')
+                ->with('success', "Data pegawai {$pegawai->nama_lengkap} beserta seluruh riwayat dan berkasnya telah dihapus permanen.");
+        } catch (\Exception $e) {
+            return back()->with('error', 'Gagal menghapus permanen data pegawai: ' . $e->getMessage());
         }
     }
 

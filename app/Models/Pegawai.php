@@ -3,16 +3,29 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Pegawai extends Model
 {
+    use SoftDeletes;
+
     protected $table = 'pegawai';
     protected $guarded = ['id'];
     public $timestamps = false;
 
+    protected $casts = [
+        'is_aktif'   => 'boolean',
+        'deleted_at' => 'datetime',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 
     public function unitKerja()
@@ -34,8 +47,6 @@ class Pegawai extends Model
     {
         return $this->hasMany(DokumenEfile::class, 'pegawai_id');
     }
-
-    // === TAMBAHAN RELASI TAHAP 2 (KONTRAK, KGB & KP) ===
 
     // === RELASI TAHAP 2 (KONTRAK, KGB & KP) ===
 
@@ -75,6 +86,7 @@ class Pegawai extends Model
         return $this->hasOne(RiwayatPangkat::class, 'pegawai_id')
                     ->where('is_aktif', true);
     }
+
     public function jabatanAktif()
     {
         return $this->belongsTo(MasterJabatan::class, 'jabatan_aktif_id');

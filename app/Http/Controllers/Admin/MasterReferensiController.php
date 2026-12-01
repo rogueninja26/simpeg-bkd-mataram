@@ -9,6 +9,7 @@ use App\Models\MasterJabatan;
 use App\Models\MasterPolaKerja;
 use App\Models\MasterUnitKerja;
 use App\Traits\Auditable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -93,11 +94,21 @@ class MasterReferensiController extends Controller
                 $record->delete();
                 $this->catatAudit('DELETE', $tableName, (int) $id, $dataLama, null);
             });
+
             return redirect()->route('admin.master.index', ['tab' => $tab])
                 ->with('success', 'Data referensi berhasil dihapus.');
+        } catch (QueryException $e) {
+            // Kode 23503 adalah kode SQLSTATE resmi PostgreSQL untuk Foreign Key Violation
+            if ((string) $e->getCode() === '23503') {
+                return redirect()->route('admin.master.index', ['tab' => $tab])
+                    ->with('error', 'Data referensi tidak dapat dihapus karena masih digunakan oleh data pegawai atau riwayat.');
+            }
+
+            return redirect()->route('admin.master.index', ['tab' => $tab])
+                ->with('error', 'Gagal menghapus data pada database: ' . $e->getMessage());
         } catch (\Throwable $e) {
             return redirect()->route('admin.master.index', ['tab' => $tab])
-                ->with('error', 'Data referensi tidak dapat dihapus karena masih digunakan oleh data pegawai atau riwayat.');
+                ->with('error', 'Terjadi kesalahan sistem: ' . $e->getMessage());
         }
     }
 }

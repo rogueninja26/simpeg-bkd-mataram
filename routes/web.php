@@ -11,9 +11,9 @@ use App\Http\Controllers\Monitoring\KenaikanPangkatController;
 use App\Http\Controllers\CutiPresensiController;
 use App\Http\Controllers\SppdController;
 use App\Http\Controllers\PenghasilanController;
-use App\Http\Controllers\Admin\UserAccountController;      // <-- TAMBAHAN TAHAP 6 (1)
-use App\Http\Controllers\Admin\MasterReferensiController;  // <-- TAMBAHAN TAHAP 6 (2)
-use App\Http\Controllers\Admin\AuditLogController;         // <-- TAMBAHAN TAHAP 6 (3)
+use App\Http\Controllers\Admin\UserAccountController;
+use App\Http\Controllers\Admin\MasterReferensiController;
+use App\Http\Controllers\Admin\AuditLogController;
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -70,6 +70,18 @@ Route::middleware('auth')->group(function () {
     // Modul Pengelolaan Data Induk & e-File (Akses Multi-Role selain Pegawai biasa)
     Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
         Route::get('/data-pegawai', [PegawaiController::class, 'index'])->name('pegawai.index');
+        // Arsip / Non-aktifkan pegawai (Soft Delete)
+        Route::delete('/data-pegawai/{id}/archive', [PegawaiController::class, 'archive'])->name('pegawai.archive');
+    });
+
+    // Pulihkan Data Arsip Pegawai (Khusus SuperAdmin & Pimpinan)
+    Route::middleware('role:SuperAdmin,Pimpinan')->group(function () {
+        Route::patch('/data-pegawai/{id}/restore', [PegawaiController::class, 'restore'])->name('pegawai.restore');
+    });
+
+    // Hapus Permanen Data Pegawai (Khusus SuperAdmin)
+    Route::middleware('role:SuperAdmin')->group(function () {
+        Route::delete('/data-pegawai/{id}/force-delete', [PegawaiController::class, 'forceDestroy'])->name('pegawai.force-delete');
     });
 
     // Aksi Tambah & Edit Data Induk Pegawai (Khusus SuperAdmin & Operator_Kepegawaian)
@@ -167,7 +179,7 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    // 7. Modul Administrasi Sistem (Tahap 6 - Khusus SuperAdmin) <-- BLOK BARU TAHAP 6
+    // 7. Modul Administrasi Sistem (Tahap 6 - Khusus SuperAdmin)
     Route::middleware('role:SuperAdmin')
         ->prefix('admin-sistem')
         ->name('admin.')
