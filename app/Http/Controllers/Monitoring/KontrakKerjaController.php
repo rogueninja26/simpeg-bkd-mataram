@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule; // <-- 1. TAMBAHAN BARU
 
 class KontrakKerjaController extends Controller
 {
@@ -30,7 +31,13 @@ class KontrakKerjaController extends Controller
         }
 
         $kontrakList  = $query->orderBy('tgl_akhir_kontrak', 'asc')->paginate(15);
-        $pegawaiList = Pegawai::orderBy('nama_lengkap')->get(['id', 'nomor_induk', 'nama_lengkap']);
+
+        // <-- 2. PERUBAHAN DI SINI: Filter hanya PPPK Penuh, PPPK Paruh, dan Kontrak aktif
+        $pegawaiList = Pegawai::whereIn('status_kepegawaian', ['PPPK_PENUH', 'PPPK_PARUH', 'KONTRAK'])
+            ->whereNull('deleted_at')
+            ->orderBy('nama_lengkap')
+            ->get(['id', 'nomor_induk', 'nama_lengkap', 'status_kepegawaian']);
+
         $golonganList = MasterGolongan::orderBy('id')->get();
 
         return view('monitoring.kontrak.index', compact('kontrakList', 'pegawaiList', 'golonganList'));
@@ -39,7 +46,14 @@ class KontrakKerjaController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'pegawai_id'            => 'required|exists:pegawai,id',
+            // <-- 3. PERUBAHAN DI SINI: Validasi hanya menerima status PPPK / Kontrak aktif
+            'pegawai_id' => [
+                'required',
+                Rule::exists('pegawai', 'id')->where(function ($query) {
+                    $query->whereIn('status_kepegawaian', ['PPPK_PENUH', 'PPPK_PARUH', 'KONTRAK'])
+                          ->whereNull('deleted_at');
+                }),
+            ],
             'jenis_kontrak'         => 'required|in:PPPK_PENUH,PPPK_PARUH,SPK_KONTRAK',
             'golongan_pppk_id'      => 'nullable|exists:master_golongan,id',
             'nomor_sk_spk'          => 'required|string|max:100',
@@ -127,7 +141,7 @@ class KontrakKerjaController extends Controller
         return redirect()->route('monitoring.kontrak.index')->with('success', 'Data kontrak kerja dihapus.');
     }
 
-        private function logAudit(string $action, string $table, $recordId, ?array $old, ?array $new): void
+    private function logAudit(string $action, string $table, $recordId, ?array $old, ?array $new): void
     {
         DB::table('audit_logs')->insert([
             'user_id'        => Auth::id(),

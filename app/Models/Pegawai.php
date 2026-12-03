@@ -14,8 +14,11 @@ class Pegawai extends Model
     public $timestamps = false;
 
     protected $casts = [
-        'is_aktif'   => 'boolean',
-        'deleted_at' => 'datetime',
+        'is_aktif'       => 'boolean',
+        'deleted_at'     => 'datetime',
+        'tgl_lahir'      => 'date',
+        'tmt_awal_masuk' => 'date',
+        'tmt_pns'        => 'date',
     ];
 
     public function user()
@@ -95,5 +98,23 @@ class Pegawai extends Model
     public function unitKerjaAktif()
     {
         return $this->belongsTo(MasterUnitKerja::class, 'unit_kerja_aktif_id');
+    }
+
+    // === RELASI TAHAP 3 (KELUARGA & MODEL DK) ===
+
+    public function keluarga()
+    {
+        return $this->hasMany(Keluarga::class, 'pegawai_id')
+                    ->orderBy('id', 'asc');
+    }
+
+    public function pengajuanModelDk()
+    {
+        return $this->hasMany(PengajuanModelDk::class, 'pegawai_id')
+                    ->orderBy('created_at', 'desc');
+    }
+    public function hierarkiAtasan()
+    {
+        return $this->hasOne(\App\Models\PegawaiHierarkiAtasan::class, 'pegawai_id');
     }
 }

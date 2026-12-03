@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\MasterTppKelas;
+use App\Models\MasterTppKomponen;
+use App\Models\MasterTppPotongan;
 use App\Models\Pegawai;
 use App\Models\RekapPenghasilanBulanan;
 use App\Models\RekapPresensiBulanan;
@@ -18,6 +21,14 @@ class PenghasilanService
      */
     public function generateBulanan(int $bulan, int $tahun): array
     {
+        // 1. Ambil Master Referensi TPP (di-load sekali di luar loop agar optimal)
+        $paguPerKelas = MasterTppKelas::where('tahun', $tahun)
+            ->get()
+            ->keyBy('kelas_jabatan');
+
+        [$porsiDisiplin, $porsiKinerja] = $this->ambilProporsiKomponen();
+        $aturanPotongan = $this->ambilAturanPotongan();
+
         $pegawaiList = Pegawai::with([
             'jabatanAktif',
             'unitKerjaAktif',
@@ -37,6 +48,10 @@ class PenghasilanService
             $pegawaiList,
             $bulan,
             $tahun,
+            $paguPerKelas,
+            $porsiDisiplin,
+            $porsiKinerja,
+            $aturanPotongan,
             &$createdCount,
             &$updatedCount,
             &$skippedLockedCount
@@ -58,10 +73,10 @@ class PenghasilanService
                     ->where('tahun', $tahun)
                     ->first();
 
-                $skorDisiplin = $presensi ? (float) $presensi->persentase_disiplin : 0.00;
+                $skorDisiplin = $this->hitungSkorDisiplinDariPresensi($presensi, $aturanPotongan);
                 $skorKinerja = $existing ? (float) $existing->skor_kinerja_persen : 100.00;
 
-                [$jenisPembayaran, $paguDasar] = $this->tentukanPaguDanJenis($pegawai);
+                [$jenisPembayaran, $paguDasar] = $this->tentukanPaguDanJenis($pegawai, $paguPerKelas);
                 $tarifPph = $this->tentukanTarifPph21($pegawai, $jenisPembayaran);
 
                 $kalkulasi = $this->hitungKomponen(
@@ -69,7 +84,9 @@ class PenghasilanService
                     $paguDasar,
                     $skorDisiplin,
                     $skorKinerja,
-                    $tarifPph
+                    $tarifPph,
+                    $porsiDisiplin,
+                    $porsiKinerja
                 );
 
                 $payload = [
@@ -115,20 +132,24 @@ class PenghasilanService
             throw new Exception('Data penghasilan dengan status Siap Bayar atau Cair tidak dapat diubah nominalnya.');
         }
 
-        return DB::transaction(function () use ($rekap, $input) {
+        [$porsiDisiplin, $porsiKinerja] = $this->ambilProporsiKomponen();
+
+        return DB::transaction(function () use ($rekap, $input, $porsiDisiplin, $porsiKinerja) {
             $dataLama = $rekap->toArray();
 
             $paguDasar = isset($input['pagu_dasar']) ? (float) $input['pagu_dasar'] : (float) $rekap->pagu_dasar;
             $skorDisiplin = isset($input['skor_disiplin_persen']) ? (float) $input['skor_disiplin_persen'] : (float) $rekap->skor_disiplin_persen;
             $skorKinerja = (float) $input['skor_kinerja_persen'];
 
-            // Hitung potongan absensi & kinerja otomatis berdasarkan skor terbaru
+            // Hitung potongan absensi & kinerja otomatis berdasarkan proporsi Master Komponen TPP
             $kalkulasi = $this->hitungKomponen(
                 $rekap->jenis_pembayaran,
                 $paguDasar,
                 $skorDisiplin,
                 $skorKinerja,
-                0
+                0,
+                $porsiDisiplin,
+                $porsiKinerja
             );
 
             $potonganAbsensi = isset($input['potongan_absensi']) && $input['potongan_absensi'] !== null
@@ -139,10 +160,10 @@ class PenghasilanService
                 ? (float) $input['potongan_pajak_pph21']
                 : (float) $rekap->potongan_pajak_pph21;
 
-            // Potongan kinerja untuk TPP (60% porsi kinerja)
+            // Potongan kinerja untuk TPP menggunakan porsi kinerja dinamis dari Master Komponen
             $potonganKinerja = 0.0;
             if (in_array($rekap->jenis_pembayaran, ['TPP_PNS', 'TPP_PPPK_PENUH'], true)) {
-                $potonganKinerja = $paguDasar * 0.60 * ((100 - $skorKinerja) / 100);
+                $potonganKinerja = $paguDasar * $porsiKinerja * ((100 - $skorKinerja) / 100);
             }
 
             $nominalBersih = max(0, round($paguDasar - $potonganAbsensi - $potonganKinerja - $potonganPajak, 2));
@@ -223,23 +244,118 @@ class PenghasilanService
         return $count;
     }
 
-    protected function tentukanPaguDanJenis(Pegawai $pegawai): array
+    /**
+     * Ambil proporsi bobot Disiplin Kerja vs Produktivitas Kerja dari master_tpp_komponen.
+     * Fallback ke 40% disiplin & 60% kinerja jika master belum diisi.
+     */
+    protected function ambilProporsiKomponen(): array
+    {
+        $komponenAktif = MasterTppKomponen::where('is_active', true)->get();
+
+        if ($komponenAktif->isEmpty()) {
+            return [0.40, 0.60];
+        }
+
+        $persenDisiplin = 0.0;
+        $persenKinerja = 0.0;
+
+        foreach ($komponenAktif as $item) {
+            $nama = strtolower($item->nama_komponen ?? '');
+            $kode = strtoupper($item->kode_komponen ?? '');
+
+            if (str_contains($nama, 'disiplin') || $kode === 'DISIPLIN') {
+                $persenDisiplin += (float) $item->persentase;
+            } else {
+                // Beban Kerja, Prestasi Kerja, Kondisi Kerja, dll. masuk porsi kinerja/aktivitas
+                $persenKinerja += (float) $item->persentase;
+            }
+        }
+
+        $total = $persenDisiplin + $persenKinerja;
+        if ($total <= 0) {
+            return [0.40, 0.60];
+        }
+
+        return [
+            round($persenDisiplin / 100, 4),
+            round($persenKinerja / 100, 4),
+        ];
+    }
+
+    /**
+     * Ambil tarif ketentuan potongan aktif dari master_tpp_potongan.
+     */
+    protected function ambilAturanPotongan(): array
+    {
+        return MasterTppPotongan::where('is_active', true)
+            ->get()
+            ->keyBy(fn ($item) => strtoupper($item->kode_potongan ?? $item->jenis_potongan ?? ''))
+            ->all();
+    }
+
+    /**
+     * Hitung skor disiplin (0 - 100%) berdasarkan data rekap presensi bulanan dan aturan master_tpp_potongan.
+     */
+    protected function hitungSkorDisiplinDariPresensi(?RekapPresensiBulanan $presensi, array $aturanPotongan): float
+    {
+        if (!$presensi) {
+            return 0.00;
+        }
+
+        // Jika aturan potongan di Master TPP belum diisi, gunakan langsung persentase_disiplin dari rekap presensi
+        if (empty($aturanPotongan)) {
+            return (float) $presensi->persentase_disiplin;
+        }
+
+        $jmlAlpa = (int) ($presensi->jumlah_alpa ?? 0);
+        $jmlTerlambat = (int) ($presensi->jumlah_terlambat ?? 0);
+        $jmlPulangCepat = (int) ($presensi->jumlah_pulang_cepat ?? 0);
+
+        $tarifAlpa = isset($aturanPotongan['ALPA']) ? (float) $aturanPotongan['ALPA']->persentase_potongan : 0.0;
+        $tarifTerlambat = isset($aturanPotongan['TERLAMBAT']) ? (float) $aturanPotongan['TERLAMBAT']->persentase_potongan : 0.0;
+        $tarifPulangCepat = isset($aturanPotongan['PULANG_CEPAT']) ? (float) $aturanPotongan['PULANG_CEPAT']->persentase_potongan : 0.0;
+
+        // Jika ada rincian pelanggaran di rekap presensi & tarif terdefinisi, hitung pengurangan dari 100%
+        if (($jmlAlpa + $jmlTerlambat + $jmlPulangCepat) > 0 && ($tarifAlpa + $tarifTerlambat + $tarifPulangCepat) > 0) {
+            $totalPengurangan = ($jmlAlpa * $tarifAlpa)
+                + ($jmlTerlambat * $tarifTerlambat)
+                + ($jmlPulangCepat * $tarifPulangCepat);
+
+            return max(0.00, round(100.00 - $totalPengurangan, 2));
+        }
+
+        return (float) $presensi->persentase_disiplin;
+    }
+
+    /**
+     * Tentukan jenis pembayaran dan pagu dasar pegawai.
+     * Prioritas pagu ASN: MasterTppKelas (berdasarkan kelas_jabatan & tahun) -> fallback ke jabatanAktif->pagu_tpp_dasar.
+     */
+    protected function tentukanPaguDanJenis(Pegawai $pegawai, $paguPerKelas): array
     {
         $status = $pegawai->status_kepegawaian;
         $kontrakAktif = $pegawai->riwayatKontrak->first();
 
+        // Ambil pagu dari master_tpp_kelas jika kelas_jabatan tersedia, jika belum ada fallback ke pagu_tpp_dasar jabatan
+        $paguJabatan = 0.00;
+        if ($pegawai->jabatanAktif) {
+            $kelasJabatan = $pegawai->jabatanAktif->kelas_jabatan ?? null;
+            if ($kelasJabatan !== null && isset($paguPerKelas[$kelasJabatan])) {
+                $paguJabatan = (float) ($paguPerKelas[$kelasJabatan]->nominal_pagu ?? $paguPerKelas[$kelasJabatan]->besaran_tpp ?? 0);
+            } else {
+                $paguJabatan = (float) ($pegawai->jabatanAktif->pagu_tpp_dasar ?? 0);
+            }
+        }
+
         switch ($status) {
             case 'PNS':
-                $pagu = $pegawai->jabatanAktif ? (float) $pegawai->jabatanAktif->pagu_tpp_dasar : 0.00;
-                return ['TPP_PNS', $pagu];
+                return ['TPP_PNS', $paguJabatan];
 
             case 'CPNS':
-                $pagu = $pegawai->jabatanAktif ? (float) $pegawai->jabatanAktif->pagu_tpp_dasar * 0.80 : 0.00;
-                return ['TPP_PNS', round($pagu, 2)];
+                return ['TPP_PNS', round($paguJabatan * 0.80, 2)];
 
             case 'PPPK_PENUH':
-                $pagu = $pegawai->jabatanAktif ? (float) $pegawai->jabatanAktif->pagu_tpp_dasar : 0.00;
-                return ['TPP_PPPK_PENUH', $pagu];
+                return ['TPP_PPPK_PENUH', $paguJabatan];
 
             case 'PPPK_PARUH':
                 $pagu = $kontrakAktif ? (float) $kontrakAktif->gaji_atau_honor_pokok : 0.00;
@@ -285,12 +401,14 @@ class PenghasilanService
         float $paguDasar,
         float $skorDisiplin,
         float $skorKinerja,
-        float $tarifPph
+        float $tarifPph,
+        float $porsiDisiplin = 0.40,
+        float $porsiKinerja = 0.60
     ): array {
         if (in_array($jenisPembayaran, ['TPP_PNS', 'TPP_PPPK_PENUH'], true)) {
-            // 40% bobot disiplin kerja, 60% bobot produktivitas kerja
-            $potonganAbsensi = $paguDasar * 0.40 * ((100 - $skorDisiplin) / 100);
-            $potonganKinerja = $paguDasar * 0.60 * ((100 - $skorKinerja) / 100);
+            // Bobot disiplin kerja & produktivitas kerja mengikuti Master Komponen TPP
+            $potonganAbsensi = $paguDasar * $porsiDisiplin * ((100 - $skorDisiplin) / 100);
+            $potonganKinerja = $paguDasar * $porsiKinerja * ((100 - $skorKinerja) / 100);
         } else {
             // PPPK Paruh Waktu & Honor Kontrak: potongan proporsional kehadiran/disiplin
             $potonganAbsensi = $paguDasar * ((100 - $skorDisiplin) / 100);

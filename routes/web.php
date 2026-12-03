@@ -14,6 +14,12 @@ use App\Http\Controllers\PenghasilanController;
 use App\Http\Controllers\Admin\UserAccountController;
 use App\Http\Controllers\Admin\MasterReferensiController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Referensi\MasterJabatanController;
+use App\Http\Controllers\Referensi\MasterTppController;
+use App\Http\Controllers\Referensi\MasterOrganisasiController;
+use App\Http\Controllers\ModelDkController;
+use App\Http\Controllers\KonfigurasiApprovalController;
+use App\Http\Controllers\UnifiedApprovalController;
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -25,6 +31,10 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->name('login.post');
 });
+
+// 1B. Area Publik Verifikasi Dokumen & QR Code TTE (Di luar middleware auth)
+Route::get('/verifikasi-dokumen/{qrToken}', [UnifiedApprovalController::class, 'verifyQr'])
+    ->name('approval.verify-qr');
 
 // 2. Area Terautentikasi (Sudah Login)
 Route::middleware('auth')->group(function () {
@@ -95,24 +105,19 @@ Route::middleware('auth')->group(function () {
 
     // 3. Modul Monitoring Kontrak, KGB & Kenaikan Pangkat (Tahap 2)
     Route::prefix('monitoring')->name('monitoring.')->group(function () {
-        // Akses Lihat (Semua Role: SuperAdmin, Operator_Kepegawaian, Pimpinan, Pegawai)
         Route::get('/kontrak', [KontrakKerjaController::class, 'index'])->name('kontrak.index');
         Route::get('/kgb', [KgbController::class, 'index'])->name('kgb.index');
         Route::get('/kenaikan-pangkat', [KenaikanPangkatController::class, 'index'])->name('kp.index');
 
-        // Akses CRUD & Perpanjangan (Khusus SuperAdmin & Operator_Kepegawaian)
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
-            // Kontrak Kerja
             Route::post('/kontrak', [KontrakKerjaController::class, 'store'])->name('kontrak.store');
             Route::put('/kontrak/{id}', [KontrakKerjaController::class, 'update'])->name('kontrak.update');
             Route::delete('/kontrak/{id}', [KontrakKerjaController::class, 'destroy'])->name('kontrak.destroy');
 
-            // KGB
             Route::post('/kgb', [KgbController::class, 'store'])->name('kgb.store');
             Route::put('/kgb/{id}', [KgbController::class, 'update'])->name('kgb.update');
             Route::delete('/kgb/{id}', [KgbController::class, 'destroy'])->name('kgb.destroy');
 
-            // Kenaikan Pangkat
             Route::post('/kenaikan-pangkat', [KenaikanPangkatController::class, 'store'])->name('kp.store');
             Route::put('/kenaikan-pangkat/{id}', [KenaikanPangkatController::class, 'update'])->name('kp.update');
             Route::delete('/kenaikan-pangkat/{id}', [KenaikanPangkatController::class, 'destroy'])->name('kp.destroy');
@@ -121,16 +126,13 @@ Route::middleware('auth')->group(function () {
 
     // 4. Modul Cuti, Izin & Presensi (Tahap 3)
     Route::prefix('cuti-presensi')->name('cuti-presensi.')->group(function () {
-        // Semua Role bisa melihat & mengajukan cuti mandiri
         Route::get('/', [CutiPresensiController::class, 'index'])->name('index');
         Route::post('/ajukan', [CutiPresensiController::class, 'store'])->name('store');
 
-        // Proses Approval (SuperAdmin, Operator_Kepegawaian, Pimpinan)
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
             Route::post('/approval/{id}', [CutiPresensiController::class, 'prosesApproval'])->name('approval');
         });
 
-        // Input Rekap Presensi Bulanan (Khusus SuperAdmin & Operator_Kepegawaian)
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
             Route::post('/rekap-bulanan', [CutiPresensiController::class, 'storeRekapPresensi'])->name('rekap.store');
         });
@@ -138,10 +140,8 @@ Route::middleware('auth')->group(function () {
 
     // 5. Modul Perjalanan Dinas / SPPD (Tahap 4)
     Route::prefix('sppd')->name('sppd.')->group(function () {
-        // Semua Role bisa melihat daftar SPPD
         Route::get('/', [SppdController::class, 'index'])->name('index');
 
-        // Akses Buat, Edit & Hapus SPT/SPPD (Khusus SuperAdmin & Operator_Kepegawaian)
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
             Route::get('/create', [SppdController::class, 'create'])->name('create');
             Route::post('/', [SppdController::class, 'store'])->name('store');
@@ -150,21 +150,17 @@ Route::middleware('auth')->group(function () {
             Route::delete('/{sppd}', [SppdController::class, 'destroy'])->name('destroy');
         });
 
-        // Akses Detail & Cetak SPT (Semua Role sesuai kepemilikan)
         Route::get('/{sppd}/cetak-spt', [SppdController::class, 'cetakSpt'])->name('cetak-spt');
         Route::get('/{sppd}', [SppdController::class, 'show'])->name('show');
     });
 
     // 6. Modul Rekap TPP & Honorarium Bulanan (Tahap 5)
     Route::prefix('penghasilan')->name('penghasilan.')->group(function () {
-
-        // Akses khusus Pegawai melihat slip penghasilan pribadi
         Route::middleware(['role:Pegawai,Operator_Kepegawaian,Pimpinan,SuperAdmin'])->group(function () {
             Route::get('/slip-saya', [PenghasilanController::class, 'slipSaya'])->name('slip-saya');
             Route::get('/{rekap}/detail', [PenghasilanController::class, 'show'])->name('show');
         });
 
-        // Akses Monitoring, Cetak Nominatif & Persetujuan Pencairan (Operator, Pimpinan, SuperAdmin)
         Route::middleware(['role:SuperAdmin,Operator_Kepegawaian,Pimpinan'])->group(function () {
             Route::get('/', [PenghasilanController::class, 'index'])->name('index');
             Route::get('/cetak-nominatif', [PenghasilanController::class, 'cetakNominatif'])->name('cetak-nominatif');
@@ -172,7 +168,6 @@ Route::middleware('auth')->group(function () {
             Route::post('/status-massal', [PenghasilanController::class, 'ubahStatusMassal'])->name('ubah-status-massal');
         });
 
-        // Akses Generate & Koreksi Komponen Perhitungan (Operator Kepegawaian & SuperAdmin)
         Route::middleware(['role:SuperAdmin,Operator_Kepegawaian'])->group(function () {
             Route::post('/generate', [PenghasilanController::class, 'generate'])->name('generate');
             Route::put('/{rekap}', [PenghasilanController::class, 'update'])->name('update');
@@ -184,21 +179,109 @@ Route::middleware('auth')->group(function () {
         ->prefix('admin-sistem')
         ->name('admin.')
         ->group(function () {
-            // Manajemen Akun & Peran
             Route::get('/users', [UserAccountController::class, 'index'])->name('users.index');
             Route::post('/users', [UserAccountController::class, 'store'])->name('users.store');
             Route::put('/users/{user}', [UserAccountController::class, 'update'])->name('users.update');
             Route::patch('/users/{user}/toggle-active', [UserAccountController::class, 'toggleActive'])->name('users.toggle-active');
             Route::patch('/users/{user}/reset-password', [UserAccountController::class, 'resetPassword'])->name('users.reset-password');
 
-            // Master Referensi BKN
             Route::get('/master-referensi', [MasterReferensiController::class, 'index'])->name('master.index');
             Route::post('/master-referensi', [MasterReferensiController::class, 'store'])->name('master.store');
             Route::put('/master-referensi/{id}', [MasterReferensiController::class, 'update'])->name('master.update');
             Route::delete('/master-referensi/{id}', [MasterReferensiController::class, 'destroy'])->name('master.destroy');
 
-            // Peninjau Audit Logs Global
             Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+        });
+
+    // 8. Modul Master Referensi BKN Baru (SuperAdmin & Operator_Kepegawaian)
+    Route::middleware('role:SuperAdmin,Operator_Kepegawaian')
+        ->prefix('referensi')
+        ->name('referensi.')
+        ->group(function () {
+            // 8.1 Master Jabatan
+            Route::prefix('jabatan')->name('jabatan.')->group(function () {
+                Route::get('/{jenis}', [MasterJabatanController::class, 'index'])
+                    ->where('jenis', 'struktural|fungsional|pelaksana|non-asn')
+                    ->name('index');
+                Route::post('/{jenis}', [MasterJabatanController::class, 'store'])
+                    ->where('jenis', 'struktural|fungsional|pelaksana|non-asn')
+                    ->name('store');
+                Route::put('/{jenis}/{id}', [MasterJabatanController::class, 'update'])
+                    ->where('jenis', 'struktural|fungsional|pelaksana|non-asn')
+                    ->name('update');
+                Route::delete('/{jenis}/{id}', [MasterJabatanController::class, 'destroy'])
+                    ->where('jenis', 'struktural|fungsional|pelaksana|non-asn')
+                    ->name('destroy');
+            });
+
+            // 8.2 Master TPP
+            Route::prefix('tpp')->name('tpp.')->group(function () {
+                Route::get('/pagu-kelas', [MasterTppController::class, 'indexKelas'])->name('kelas.index');
+                Route::post('/pagu-kelas', [MasterTppController::class, 'storeKelas'])->name('kelas.store');
+                Route::put('/pagu-kelas/{id}', [MasterTppController::class, 'updateKelas'])->name('kelas.update');
+                Route::delete('/pagu-kelas/{id}', [MasterTppController::class, 'destroyKelas'])->name('kelas.destroy');
+                Route::post('/pagu-kelas/salin-tahun', [MasterTppController::class, 'salinTahunKelas'])->name('kelas.salin-tahun');
+
+                Route::get('/komponen', [MasterTppController::class, 'indexKomponen'])->name('komponen.index');
+                Route::post('/komponen', [MasterTppController::class, 'storeKomponen'])->name('komponen.store');
+                Route::put('/komponen/{id}', [MasterTppController::class, 'updateKomponen'])->name('komponen.update');
+                Route::delete('/komponen/{id}', [MasterTppController::class, 'destroyKomponen'])->name('komponen.destroy');
+
+                Route::get('/potongan', [MasterTppController::class, 'indexPotongan'])->name('potongan.index');
+                Route::post('/potongan', [MasterTppController::class, 'storePotongan'])->name('potongan.store');
+                Route::put('/potongan/{id}', [MasterTppController::class, 'updatePotongan'])->name('potongan.update');
+                Route::delete('/potongan/{id}', [MasterTppController::class, 'destroyPotongan'])->name('potongan.destroy');
+            });
+
+            // 8.3 Master Organisasi
+            Route::prefix('organisasi')->name('organisasi.')->group(function () {
+                Route::get('/unit-kerja', [MasterOrganisasiController::class, 'indexUnitKerja'])->name('unit-kerja.index');
+                Route::post('/unit-kerja', [MasterOrganisasiController::class, 'storeUnitKerja'])->name('unit-kerja.store');
+                Route::put('/unit-kerja/{id}', [MasterOrganisasiController::class, 'updateUnitKerja'])->name('unit-kerja.update');
+                Route::delete('/unit-kerja/{id}', [MasterOrganisasiController::class, 'destroyUnitKerja'])->name('unit-kerja.destroy');
+
+                Route::get('/golongan', [MasterOrganisasiController::class, 'indexGolongan'])->name('golongan.index');
+                Route::post('/golongan', [MasterOrganisasiController::class, 'storeGolongan'])->name('golongan.store');
+                Route::put('/golongan/{id}', [MasterOrganisasiController::class, 'updateGolongan'])->name('golongan.update');
+                Route::delete('/golongan/{id}', [MasterOrganisasiController::class, 'destroyGolongan'])->name('golongan.destroy');
+
+                Route::get('/pola-kerja', [MasterOrganisasiController::class, 'indexPolaKerja'])->name('pola-kerja.index');
+                Route::post('/pola-kerja', [MasterOrganisasiController::class, 'storePolaKerja'])->name('pola-kerja.store');
+                Route::put('/pola-kerja/{id}', [MasterOrganisasiController::class, 'updatePolaKerja'])->name('pola-kerja.update');
+                Route::delete('/pola-kerja/{id}', [MasterOrganisasiController::class, 'destroyPolaKerja'])->name('pola-kerja.destroy');
+            });
+        });
+
+    // 9. Modul Daftar Keluarga (Model DK)
+    Route::prefix('model-dk')->name('model-dk.')->group(function () {
+        // Semua role (SuperAdmin, Operator_Kepegawaian, Pegawai, dan Pimpinan) dapat melihat & auto-pull data
+        Route::get('/', [ModelDkController::class, 'index'])->name('index');
+        Route::get('/auto-pull/{pegawaiId}', [ModelDkController::class, 'autoPull'])->name('auto-pull');
+
+        // Hanya SuperAdmin, Operator_Kepegawaian, dan Pegawai yang dapat menambah, edit, paraf/approve, & hapus
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pegawai')->group(function () {
+            Route::post('/', [ModelDkController::class, 'store'])->name('store');
+            Route::put('/{id}', [ModelDkController::class, 'update'])->name('update');
+            Route::post('/{id}/approval', [ModelDkController::class, 'prosesApproval'])->name('approval');
+            Route::delete('/{id}', [ModelDkController::class, 'destroy'])->name('destroy');
+        });
+    });
+
+    // 10. Modul Pusat Approval Terpadu (Paraf & TTD Elektronik Lintas Modul)
+    Route::prefix('pusat-approval')->name('approval.')->group(function () {
+        Route::get('/', [UnifiedApprovalController::class, 'index'])->name('index');
+        Route::post('/{dokumen}/approve', [UnifiedApprovalController::class, 'approveStep'])->name('approve');
+        Route::post('/{dokumen}/reject', [UnifiedApprovalController::class, 'rejectStep'])->name('reject');
+    });
+
+    // 11. Konfigurasi Hierarki & Pejabat Approval (Khusus SuperAdmin & Operator_Kepegawaian)
+    Route::middleware('role:SuperAdmin,Operator_Kepegawaian')
+        ->prefix('administrasi/konfigurasi-approval')
+        ->name('administrasi.konfigurasi-approval.')
+        ->group(function () {
+            Route::get('/', [KonfigurasiApprovalController::class, 'index'])->name('index');
+            Route::post('/pejabat-kunci', [KonfigurasiApprovalController::class, 'updatePejabatKunci'])->name('pejabat');
+            Route::post('/hierarki-pegawai', [KonfigurasiApprovalController::class, 'simpanHierarkiPegawai'])->name('pegawai');
         });
 
 });

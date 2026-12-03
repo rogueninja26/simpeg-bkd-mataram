@@ -10,7 +10,7 @@ class MasterGolongan extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'kategori_asn', // PNS, PPPK
+        'kategori_asn', // PNS atau PPPK
         'kode_golongan',
         'nama_pangkat',
     ];

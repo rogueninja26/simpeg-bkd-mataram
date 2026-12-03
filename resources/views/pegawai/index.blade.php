@@ -33,7 +33,7 @@
                 <span class="material-symbols-outlined text-[18px]">file_download</span>
                 <span>Ekspor Rekap Master</span>
             </button>
-            <button onclick="openModal('modalTambahPegawai')" class="flex items-center gap-space-xs px-space-md py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg text-label-lg transition-all shadow-sm" type="button">
+            <button onclick="openModalTambah()" class="flex items-center gap-space-xs px-space-md py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg text-label-lg transition-all shadow-sm" type="button">
                 <span class="material-symbols-outlined text-[18px]">person_add</span>
                 <span>Tambah Pegawai Baru</span>
             </button>
@@ -534,7 +534,7 @@
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Status Kepegawaian <span class="text-error">*</span></label>
-                    <select name="status_kepegawaian" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none">
+                    <select id="tambah_status_kepegawaian" name="status_kepegawaian" onchange="filterJabatanByStatus(this, 'tambah_jabatan_aktif_id')" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none">
                         <option value="PNS">PNS</option>
                         <option value="CPNS">CPNS</option>
                         <option value="PPPK_PENUH">PPPK Penuh Waktu</option>
@@ -599,10 +599,21 @@
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Jabatan <span class="text-error">*</span></label>
-                    <select name="jabatan_aktif_id" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
+                    <select id="tambah_jabatan_aktif_id" name="jabatan_aktif_id" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
                         <option value="">-- Pilih Jabatan --</option>
-                        @foreach($jabatanList as $jab)
-                            <option value="{{ $jab->id }}">{{ $jab->nama_jabatan }}</option>
+                        @foreach($jabatanGrouped as $jenis => $daftarJabatan)
+                            <optgroup label="══ {{ strtoupper($jenis) }} ══">
+                                @foreach($daftarJabatan as $jab)
+                                    <option value="{{ $jab->id }}"
+                                            data-jenis="{{ $jab->jenis_jabatan_teks ?? $jenis }}"
+                                            data-kelas="{{ $jab->kelas_jabatan ?? '' }}">
+                                        {{ $jab->nama_jabatan }}
+                                        @if(!empty($jab->kelas_jabatan))
+                                            (Kelas {{ $jab->kelas_jabatan }})
+                                        @endif
+                                    </option>
+                                @endforeach
+                            </optgroup>
                         @endforeach
                     </select>
                 </div>
@@ -698,7 +709,7 @@
                 </div>
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Status Kepegawaian <span class="text-error">*</span></label>
-                    <select id="edit_status_kepegawaian" name="status_kepegawaian" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
+                    <select id="edit_status_kepegawaian" name="status_kepegawaian" onchange="filterJabatanByStatus(this, 'edit_jabatan_aktif_id')" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
                         <option value="PNS">PNS</option>
                         <option value="CPNS">CPNS</option>
                         <option value="PPPK_PENUH">PPPK Penuh Waktu</option>
@@ -761,8 +772,20 @@
                 <div>
                     <label class="block font-label-sm text-xs font-semibold text-on-surface mb-1">Jabatan <span class="text-error">*</span></label>
                     <select id="edit_jabatan_aktif_id" name="jabatan_aktif_id" required class="w-full rounded-xl bg-surface border border-outline-variant px-3 py-2 text-sm text-on-surface">
-                        @foreach($jabatanList as $jab)
-                            <option value="{{ $jab->id }}">{{ $jab->nama_jabatan }}</option>
+                        <option value="">-- Pilih Jabatan --</option>
+                        @foreach($jabatanGrouped as $jenis => $daftarJabatan)
+                            <optgroup label="══ {{ strtoupper($jenis) }} ══">
+                                @foreach($daftarJabatan as $jab)
+                                    <option value="{{ $jab->id }}"
+                                            data-jenis="{{ $jab->jenis_jabatan_teks ?? $jenis }}"
+                                            data-kelas="{{ $jab->kelas_jabatan ?? '' }}">
+                                        {{ $jab->nama_jabatan }}
+                                        @if(!empty($jab->kelas_jabatan))
+                                            (Kelas {{ $jab->kelas_jabatan }})
+                                        @endif
+                                    </option>
+                                @endforeach
+                            </optgroup>
                         @endforeach
                     </select>
                 </div>
@@ -899,6 +922,61 @@
         }
     }
 
+    // Filter otomatis kelompok jabatan (<optgroup>) berdasarkan Status Kepegawaian
+    function filterJabatanByStatus(statusSelectEl, jabatanSelectId) {
+        const status = statusSelectEl ? statusSelectEl.value : '';
+        const jabatanSelect = document.getElementById(jabatanSelectId);
+        if (!jabatanSelect) return;
+
+        const isNonAsn = ['KONTRAK', 'PPPK_PARUH'].includes(status);
+        const groups = Array.from(jabatanSelect.querySelectorAll('optgroup'));
+
+        // Cek apakah ada group Non-ASN yang berisi opsi jabatan
+        const hasNonAsnGroup = groups.some(group => {
+            const label = (group.label || '').toLowerCase();
+            return (label.includes('non-asn') || label.includes('non asn') || label.includes('kontrak'))
+                && group.querySelectorAll('option').length > 0;
+        });
+
+        groups.forEach(group => {
+            const label = (group.label || '').toLowerCase();
+            const groupIsNonAsn = label.includes('non-asn') || label.includes('non asn') || label.includes('kontrak');
+            const groupIsPelaksana = label.includes('pelaksana');
+
+            if (!status) {
+                group.hidden = false;
+                group.disabled = false;
+            } else if (isNonAsn) {
+                if (hasNonAsnGroup) {
+                    // Jika Master Jabatan sudah punya kategori Non-ASN, tampilkan Non-ASN (dan Pelaksana sebagai cadangan)
+                    const show = groupIsNonAsn || groupIsPelaksana;
+                    group.hidden = !show;
+                    group.disabled = !show;
+                } else {
+                    // Fallback: jika belum ada data jabatan Non-ASN di database, tampilkan semua agar tidak kosong
+                    group.hidden = false;
+                    group.disabled = false;
+                }
+            } else {
+                group.hidden = groupIsNonAsn;
+                group.disabled = groupIsNonAsn;
+            }
+        });
+
+        const selectedOpt = jabatanSelect.options[jabatanSelect.selectedIndex];
+        if (selectedOpt && selectedOpt.parentElement && selectedOpt.parentElement.hidden) {
+            jabatanSelect.value = '';
+        }
+    }
+
+    function openModalTambah() {
+        const statusEl = document.getElementById('tambah_status_kepegawaian');
+        if (statusEl) {
+            filterJabatanByStatus(statusEl, 'tambah_jabatan_aktif_id');
+        }
+        openModal('modalTambahPegawai');
+    }
+
     function getActiveCard() {
         return document.querySelector('.personnel-card.active-card') || document.querySelector('.personnel-card');
     }
@@ -910,7 +988,11 @@
         const d = activeCard.dataset;
         document.getElementById('formEditPegawai').action = `/data-pegawai/${d.id}`;
         document.getElementById('edit_nomor_induk').value = d.nomor || '';
-        document.getElementById('edit_status_kepegawaian').value = d.status || 'PNS';
+
+        const statusEditEl = document.getElementById('edit_status_kepegawaian');
+        statusEditEl.value = d.status || 'PNS';
+        filterJabatanByStatus(statusEditEl, 'edit_jabatan_aktif_id');
+
         document.getElementById('edit_gelar_depan').value = d.gelarDepan || '';
         document.getElementById('edit_gelar_belakang').value = d.gelarBelakang || '';
         document.getElementById('edit_nama_lengkap').value = d.namaRaw || '';

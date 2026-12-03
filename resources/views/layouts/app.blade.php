@@ -47,6 +47,9 @@
             'items'   => collect(),
         ];
         $isMonitoringRoute = request()->routeIs('monitoring.*');
+        $isJabatanRoute = request()->routeIs('referensi.jabatan.*');
+        $isTppRoute = request()->routeIs('referensi.tpp.*');
+        $isOrganisasiRoute = request()->routeIs('referensi.organisasi.*');
     @endphp
 
     <!-- SIDEBAR -->
@@ -187,6 +190,28 @@
                     <span class="truncate">Perjalanan Dinas (SPPD)</span>
                 </a>
 
+                <a href="{{ route('model-dk.index') }}"
+                   class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('model-dk.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                    <span class="material-symbols-outlined text-[20px]">family_restroom</span>
+                    <span class="truncate">Daftar Keluarga (Model DK)</span>
+                </a>
+
+                {{-- MENU PUSAT APPROVAL TERPADU (Tampil untuk Pejabat / Atasan yang Memiliki Bawahan) --}}
+                @if(!empty($canAccessApproval) && $canAccessApproval)
+                    <a href="{{ route('approval.index') }}"
+                       class="flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('approval.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <div class="flex items-center gap-space-sm min-w-0">
+                            <span class="material-symbols-outlined text-[20px]">approval_delegation</span>
+                            <span class="truncate">Pusat Approval</span>
+                        </div>
+                        @if(($activeApprovalCount ?? 0) > 0)
+                            <span class="px-1.5 py-0.5 rounded-full font-label-sm text-[10px] font-bold shrink-0 {{ request()->routeIs('approval.*') ? 'bg-on-primary text-primary' : 'bg-error text-on-error' }}">
+                                {{ $activeApprovalCount > 99 ? '99+' : $activeApprovalCount }}
+                            </span>
+                        @endif
+                    </a>
+                @endif
+
                 {{-- 5. MENU KEUANGAN / TPP (SuperAdmin, Operator_Kepegawaian, Pimpinan) --}}
                 @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
                     <a href="{{ route('penghasilan.index') }}"
@@ -196,29 +221,130 @@
                     </a>
                 @endif
 
-                {{-- 6. MENU ADMINISTRASI SISTEM (Khusus SuperAdmin - Tahap 6) --}}
-                @if($userRole === 'SuperAdmin')
+                {{-- 6. MENU MASTER REFERENSI BKN (SuperAdmin & Operator_Kepegawaian) --}}
+                @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian']))
+                    <div class="px-space-sm pt-space-md pb-space-xs">
+                        <span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Master Referensi BKN</span>
+                    </div>
+
+                    {{-- Dropdown Sub-menu Master Jabatan --}}
+                    <div class="flex flex-col gap-1">
+                        <button type="button" onclick="toggleJabatanMenu()"
+                                class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isJabatanRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <div class="flex items-center gap-space-sm min-w-0">
+                                <span class="material-symbols-outlined text-[20px]">work</span>
+                                <span class="truncate">Master Jabatan</span>
+                            </div>
+                            <span id="jabatan-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 {{ $isJabatanRoute ? 'rotate-180' : '' }}">expand_more</span>
+                        </button>
+
+                        <div id="jabatan-submenu" class="{{ $isJabatanRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
+                            <a href="{{ route('referensi.jabatan.index', 'struktural') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/struktural') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Jabatan Struktural</span>
+                            </a>
+
+                            <a href="{{ route('referensi.jabatan.index', 'fungsional') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/fungsional') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Jabatan Fungsional</span>
+                            </a>
+
+                            <a href="{{ route('referensi.jabatan.index', 'pelaksana') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/pelaksana') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Jabatan Pelaksana</span>
+                            </a>
+
+                            <a href="{{ route('referensi.jabatan.index', 'non-asn') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/non-asn') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Jabatan Non-ASN</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    {{-- Dropdown Sub-menu Master TPP --}}
+                    <div class="flex flex-col gap-1">
+                        <button type="button" onclick="toggleTppMenu()"
+                                class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isTppRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <div class="flex items-center gap-space-sm min-w-0">
+                                <span class="material-symbols-outlined text-[20px]">account_balance_wallet</span>
+                                <span class="truncate">Master TPP</span>
+                            </div>
+                            <span id="tpp-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 {{ $isTppRoute ? 'rotate-180' : '' }}">expand_more</span>
+                        </button>
+
+                        <div id="tpp-submenu" class="{{ $isTppRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
+                            <a href="{{ route('referensi.tpp.kelas.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.kelas.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Pagu TPP per Kelas</span>
+                            </a>
+
+                            <a href="{{ route('referensi.tpp.komponen.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.komponen.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Komponen & Persentase</span>
+                            </a>
+
+                            <a href="{{ route('referensi.tpp.potongan.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.potongan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Ketentuan Potongan</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    {{-- Dropdown Sub-menu Master Organisasi --}}
+                    <div class="flex flex-col gap-1">
+                        <button type="button" onclick="toggleOrganisasiMenu()"
+                                class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isOrganisasiRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <div class="flex items-center gap-space-sm min-w-0">
+                                <span class="material-symbols-outlined text-[20px]">corporate_fare</span>
+                                <span class="truncate">Master Organisasi</span>
+                            </div>
+                            <span id="organisasi-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 {{ $isOrganisasiRoute ? 'rotate-180' : '' }}">expand_more</span>
+                        </button>
+
+                        <div id="organisasi-submenu" class="{{ $isOrganisasiRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
+                            <a href="{{ route('referensi.organisasi.unit-kerja.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.unit-kerja.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Master Unit Kerja</span>
+                            </a>
+
+                            <a href="{{ route('referensi.organisasi.golongan.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.golongan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Master Golongan ASN</span>
+                            </a>
+
+                            <a href="{{ route('referensi.organisasi.pola-kerja.index') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.pola-kerja.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">• Master Pola Kerja</span>
+                            </a>
+                        </div>
+                    </div>
+                @endif
+
+                {{-- 7. MENU ADMINISTRASI SISTEM (SuperAdmin & Operator_Kepegawaian) --}}
+                @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian']))
                     <div class="px-space-sm pt-space-md pb-space-xs">
                         <span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Administrasi Sistem</span>
                     </div>
 
-                    <a href="{{ route('admin.users.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.users.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>
-                        <span class="truncate">Manajemen Akun & Peran</span>
+                    <a href="{{ route('administrasi.konfigurasi-approval.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('administrasi.konfigurasi-approval.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">account_tree</span>
+                        <span class="truncate">Hierarki Approval</span>
                     </a>
 
-                    <a href="{{ route('admin.master.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.master.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">database</span>
-                        <span class="truncate">Master Referensi BKN</span>
-                    </a>
+                    @if($userRole === 'SuperAdmin')
+                        <a href="{{ route('admin.users.index') }}"
+                           class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.users.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>
+                            <span class="truncate">Manajemen Akun & Peran</span>
+                        </a>
 
-                    <a href="{{ route('admin.audit-logs.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.audit-logs.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">history_edu</span>
-                        <span class="truncate">Audit Logs Global</span>
-                    </a>
+                        <a href="{{ route('admin.audit-logs.index') }}"
+                           class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.audit-logs.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="material-symbols-outlined text-[20px]">history_edu</span>
+                            <span class="truncate">Audit Logs Global</span>
+                        </a>
+                    @endif
                 @endif
             </nav>
         </div>
@@ -421,6 +547,36 @@
         function toggleMonitoringMenu() {
             const submenu = document.getElementById('monitoring-submenu');
             const chevron = document.getElementById('monitoring-chevron');
+            if (submenu && chevron) {
+                submenu.classList.toggle('hidden');
+                submenu.classList.toggle('flex');
+                chevron.classList.toggle('rotate-180');
+            }
+        }
+
+        function toggleJabatanMenu() {
+            const submenu = document.getElementById('jabatan-submenu');
+            const chevron = document.getElementById('jabatan-chevron');
+            if (submenu && chevron) {
+                submenu.classList.toggle('hidden');
+                submenu.classList.toggle('flex');
+                chevron.classList.toggle('rotate-180');
+            }
+        }
+
+        function toggleTppMenu() {
+            const submenu = document.getElementById('tpp-submenu');
+            const chevron = document.getElementById('tpp-chevron');
+            if (submenu && chevron) {
+                submenu.classList.toggle('hidden');
+                submenu.classList.toggle('flex');
+                chevron.classList.toggle('rotate-180');
+            }
+        }
+
+        function toggleOrganisasiMenu() {
+            const submenu = document.getElementById('organisasi-submenu');
+            const chevron = document.getElementById('organisasi-chevron');
             if (submenu && chevron) {
                 submenu.classList.toggle('hidden');
                 submenu.classList.toggle('flex');

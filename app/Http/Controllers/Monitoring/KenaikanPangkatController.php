@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule; // <-- 1. TAMBAHAN BARU
 use Carbon\Carbon;
 
 class KenaikanPangkatController extends Controller
@@ -27,7 +28,13 @@ class KenaikanPangkatController extends Controller
         }
 
         $pangkatList  = $query->orderBy('proyeksi_kp_berikutnya', 'asc')->paginate(15);
-        $pegawaiList = Pegawai::orderBy('nama_lengkap')->get(['id', 'nomor_induk', 'nama_lengkap']);
+
+        // <-- 2. PERUBAHAN DI SINI: Menggantikan baris $pegawaiList sebelumnya (tetap pakai nomor_induk)
+        $pegawaiList = Pegawai::where('status_kepegawaian', 'PNS')
+            ->whereNull('deleted_at')
+            ->orderBy('nama_lengkap', 'asc')
+            ->get(['id', 'nomor_induk', 'nama_lengkap']);
+
         $golonganList = MasterGolongan::orderBy('id')->get();
 
         return view('monitoring.kp.index', compact('pangkatList', 'pegawaiList', 'golonganList'));
@@ -36,7 +43,14 @@ class KenaikanPangkatController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'pegawai_id'             => 'required|exists:pegawai,id',
+            // <-- 3. PERUBAHAN DI SINI: Menggantikan 'pegawai_id' => 'required|exists:pegawai,id'
+            'pegawai_id' => [
+                'required',
+                Rule::exists('pegawai', 'id')->where(function ($query) {
+                    $query->where('status_kepegawaian', 'PNS')
+                          ->whereNull('deleted_at');
+                }),
+            ],
             'golongan_id'            => 'required|exists:master_golongan,id',
             'nomor_sk'               => 'required|string|max:100',
             'tgl_sk'                 => 'required|date',

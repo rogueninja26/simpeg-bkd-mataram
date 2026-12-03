@@ -13,16 +13,16 @@ class MasterUnitKerja extends Model
         'parent_id',
         'kode_unit',
         'nama_unit',
-        'level', // Badan, Secretariat, Bidang, Subbag_Subbid
+        'level', // Badan, Sekretariat, Bidang, Subbag_Subbid
     ];
 
     public function parent()
     {
-        return $this->belongsTo(self::class, 'parent_id');
+        return $this->belongsTo(MasterUnitKerja::class, 'parent_id');
     }
 
     public function children()
     {
-        return $this->hasMany(self::class, 'parent_id');
+        return $this->hasMany(MasterUnitKerja::class, 'parent_id')->orderBy('kode_unit');
     }
 }

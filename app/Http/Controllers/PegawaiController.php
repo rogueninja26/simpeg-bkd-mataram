@@ -101,7 +101,24 @@ class PegawaiController extends Controller
         ];
 
         $unitKerjaList = DB::table('master_unit_kerja')->orderBy('nama_unit')->get();
-        $jabatanList   = DB::table('master_jabatan')->orderBy('nama_jabatan')->get();
+
+        $jabatanList = DB::table('master_jabatan')
+            ->select('*', DB::raw('CAST(jenis_jabatan AS TEXT) AS jenis_jabatan_teks'))
+            ->orderByRaw("
+                CASE CAST(jenis_jabatan AS TEXT)
+                    WHEN 'Struktural' THEN 1
+                    WHEN 'Fungsional' THEN 2
+                    WHEN 'Pelaksana'  THEN 3
+                    WHEN 'Non-ASN'    THEN 4
+                    ELSE 5
+                END
+            ")
+            ->orderByDesc('kelas_jabatan')
+            ->orderBy('nama_jabatan')
+            ->get();
+
+        $jabatanGrouped = $jabatanList->groupBy(fn($j) => $j->jenis_jabatan_teks ?: 'Lainnya');
+
         $polaKerjaList = DB::table('master_pola_kerja')->orderBy('nama_pola')->get();
 
         return view('pegawai.index', compact(
@@ -112,6 +129,7 @@ class PegawaiController extends Controller
             'statistik',
             'unitKerjaList',
             'jabatanList',
+            'jabatanGrouped',
             'polaKerjaList'
         ));
     }

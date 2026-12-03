@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule; // <-- 1. TAMBAHAN BARU
 use Carbon\Carbon;
 
 class KgbController extends Controller
@@ -26,7 +27,12 @@ class KgbController extends Controller
         }
 
         $kgbList = $query->orderBy('tmt_kgb_berikutnya', 'asc')->paginate(15);
-        $pegawaiList = Pegawai::orderBy('nama_lengkap')->get(['id', 'nomor_induk', 'nama_lengkap']);
+
+        // <-- 2. PERUBAHAN DI SINI: Menggantikan baris $pegawaiList sebelumnya
+        $pegawaiList = Pegawai::where('status_kepegawaian', 'PNS')
+            ->whereNull('deleted_at')
+            ->orderBy('nama_lengkap', 'asc')
+            ->get(['id', 'nomor_induk', 'nama_lengkap']);
 
         return view('monitoring.kgb.index', compact('kgbList', 'pegawaiList'));
     }
@@ -34,7 +40,14 @@ class KgbController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'pegawai_id'         => 'required|exists:pegawai,id',
+            // <-- 3. PERUBAHAN DI SINI: Validasi khusus PNS aktif
+            'pegawai_id' => [
+                'required',
+                Rule::exists('pegawai', 'id')->where(function ($query) {
+                    $query->where('status_kepegawaian', 'PNS')
+                          ->whereNull('deleted_at');
+                }),
+            ],
             'nomor_sk'           => 'required|string|max:100',
             'tgl_sk'             => 'required|date',
             'tmt_kgb'            => 'required|date',
@@ -125,7 +138,7 @@ class KgbController extends Controller
         return redirect()->route('monitoring.kgb.index')->with('success', 'Riwayat KGB berhasil dihapus.');
     }
 
-   private function logAudit(string $action, string $table, $recordId, ?array $old, ?array $new): void
+    private function logAudit(string $action, string $table, $recordId, ?array $old, ?array $new): void
     {
         DB::table('audit_logs')->insert([
             'user_id'        => Auth::id(),

@@ -4,19 +4,21 @@
 
 @section('content')
 @php
-    $canEdit = in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']);
+    $rawRole = Auth::user()->role->nama_role ?? (Auth::user()->role_name ?? (Auth::user()->role ?? ''));
+    $normalizedRole = strtolower(str_replace([' ', '_'], '', is_string($rawRole) ? $rawRole : ''));
+    $canEdit = in_array($normalizedRole, ['superadmin', 'operatorkepegawaian']);
 @endphp
 
-<div class="flex flex-col gap-space-md pb-8">
+<div class="flex flex-col w-full min-w-0 gap-space-md pb-8">
     <!-- Header & Tombol Tambah -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface-container-lowest p-space-md rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
-        <div>
-            <h2 class="font-headline-sm text-headline-sm text-primary font-bold">Monitoring Kontrak Kerja (PPPK & SPK)</h2>
+    <div class="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface-container-lowest p-space-md rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div class="min-w-0">
+            <h2 class="font-headline-sm text-headline-sm text-primary font-bold">Monitoring Kontrak Kerja (PPPK &amp; SPK)</h2>
             <p class="font-body-sm text-on-surface-variant">Pemantauan masa berlaku kontrak, evaluasi perpanjangan, dan arsip SK/SPK PDF.</p>
         </div>
         @if($canEdit)
             <button type="button" onclick="openModal('modal-tambah-kontrak')"
-                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary-container text-on-primary font-label-lg font-semibold shadow-sm hover:opacity-95 transition">
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg font-semibold shadow-sm transition shrink-0">
                 <span class="material-symbols-outlined text-[20px]">add</span>
                 <span>Tambah / Perpanjang Kontrak</span>
             </button>
@@ -24,7 +26,7 @@
     </div>
 
     <!-- Filter -->
-    <form method="GET" action="{{ route('monitoring.kontrak.index') }}" class="flex flex-wrap items-center gap-3 bg-surface-container-lowest p-4 rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+    <form method="GET" action="{{ route('monitoring.kontrak.index') }}" class="w-full flex flex-wrap items-center gap-3 bg-surface-container-lowest p-4 rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <select name="jenis" class="px-3 py-2 rounded-xl border border-outline-variant bg-surface text-sm">
             <option value="">Semua Jenis Kontrak</option>
             @foreach(['PPPK_PENUH', 'PPPK_PARUH', 'SPK_KONTRAK'] as $j)
@@ -42,14 +44,14 @@
     </form>
 
     <!-- Tabel Data -->
-    <div class="bg-surface-container-lowest rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] overflow-hidden">
-        <div class="overflow-x-auto">
+    <div class="w-full min-w-0 bg-surface-container-lowest rounded-2xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] overflow-hidden">
+        <div class="w-full overflow-x-auto">
             <table class="w-full text-left border-collapse">
                 <thead>
                     <tr class="bg-surface-container-low border-b border-outline-variant/30 font-label-sm text-on-surface-variant uppercase">
                         <th class="p-4">Pegawai</th>
-                        <th class="p-4">Jenis & Golongan</th>
-                        <th class="p-4">Nomor & Tgl SK/SPK</th>
+                        <th class="p-4">Jenis &amp; Golongan</th>
+                        <th class="p-4">Nomor &amp; Tgl SK/SPK</th>
                         <th class="p-4">Masa Kontrak</th>
                         <th class="p-4">Honor / Gaji</th>
                         <th class="p-4">Status Evaluasi</th>
@@ -118,7 +120,7 @@
                             @endif
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="p-8 text-center text-on-surface-variant">Belum ada data riwayat kontrak kerja.</td></tr>
+                        <tr><td colspan="{{ $canEdit ? 8 : 7 }}" class="p-8 text-center text-on-surface-variant">Belum ada data riwayat kontrak kerja.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -144,7 +146,16 @@
                 <select name="pegawai_id" required class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface">
                     <option value="">-- Pilih Pegawai --</option>
                     @foreach($pegawaiList as $p)
-                        <option value="{{ $p->id }}">{{ $p->nama_lengkap }} ({{ $p->nomor_induk ?? '-' }})</option>
+                        @php
+                            $labelStatus = [
+                                'PPPK_PENUH' => 'PPPK Penuh Waktu',
+                                'PPPK_PARUH' => 'PPPK Paruh Waktu',
+                                'KONTRAK'    => 'SPK Kontrak',
+                            ][$p->status_kepegawaian] ?? $p->status_kepegawaian;
+                        @endphp
+                        <option value="{{ $p->id }}">
+                            {{ $p->nama_lengkap }} ({{ $p->nomor_induk ?? 'Non-NIP' }}) - [{{ $labelStatus }}]
+                        </option>
                     @endforeach
                 </select>
             </div>
@@ -200,7 +211,7 @@
             </div>
             <div class="md:col-span-2 flex justify-end gap-2 pt-3 border-t border-outline-variant/30">
                 <button type="button" onclick="closeModal('modal-tambah-kontrak')" class="px-4 py-2 rounded-xl border border-outline-variant">Batal</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-primary-container text-on-primary font-semibold">Simpan Kontrak</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-semibold">Simpan Kontrak</button>
             </div>
         </form>
     </div>
@@ -209,8 +220,8 @@
 
 @push('scripts')
 <script>
-    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
-    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function openModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id)?.classList.add('hidden'); }
 </script>
 @endpush
 @endsection
