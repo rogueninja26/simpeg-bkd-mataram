@@ -141,11 +141,15 @@
             </div>
             <div>
                 <label class="block font-label-md font-semibold mb-1">TMT Pangkat *</label>
-                <input type="date" name="tmt_pangkat" required class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface">
+                <input type="date" name="tmt_pangkat" id="tmt_pangkat" required class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface">
             </div>
             <div>
-                <label class="block font-label-md font-semibold mb-1">Proyeksi KP Berikutnya (Kosongkan = +4 Thn)</label>
-                <input type="date" name="proyeksi_kp_berikutnya" class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface">
+                <label class="block font-label-md font-semibold mb-1">
+                    Proyeksi KP Berikutnya <span class="text-xs font-normal text-on-surface-variant">(Otomatis +4 Thn)</span>
+                </label>
+                <input type="date" id="proyeksi_kp_berikutnya" disabled
+                       class="w-full px-3 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-high text-on-surface-variant cursor-not-allowed select-none">
+                <p id="info_geser_kp" class="hidden mt-1 text-[11px] font-medium text-primary"></p>
             </div>
             <div class="md:col-span-2">
                 <label class="block font-label-md font-semibold mb-1">Unggah SK Pangkat (PDF, Maks 5MB)</label>
@@ -164,6 +168,77 @@
 <script>
     function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
     function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const daftarHariLibur = new Set(@json($daftarHariLibur ?? []));
+        const tmtPangkatInput = document.getElementById('tmt_pangkat');
+        const proyeksiKpNextInput = document.getElementById('proyeksi_kp_berikutnya');
+        const infoGeserEl = document.getElementById('info_geser_kp');
+
+        const formatYmdLokal = (dateObj) => {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        };
+
+        const formatTanggalIndo = (dateObj) => {
+            return dateObj.toLocaleDateString('id-ID', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric'
+            });
+        };
+
+        const isHariKerja = (dateObj) => {
+            const dayOfWeek = dateObj.getDay(); // 0 = Minggu, 6 = Sabtu
+            if (dayOfWeek === 0 || dayOfWeek === 6) {
+                return false;
+            }
+            return !daftarHariLibur.has(formatYmdLokal(dateObj));
+        };
+
+        if (tmtPangkatInput && proyeksiKpNextInput) {
+            const hitungProyeksiKp = () => {
+                if (!tmtPangkatInput.value) {
+                    proyeksiKpNextInput.value = '';
+                    if (infoGeserEl) infoGeserEl.classList.add('hidden');
+                    return;
+                }
+
+                const [y, m, d] = tmtPangkatInput.value.split('-').map(Number);
+                if (!y || !m || !d) return;
+
+                const nextYear = y + 4;
+                const isLeap = (nextYear % 4 === 0 && nextYear % 100 !== 0) || (nextYear % 400 === 0);
+                const day = (m === 2 && d === 29 && !isLeap) ? 28 : d;
+
+                const tmtMurni = new Date(nextYear, m - 1, day);
+                const hasilKerja = new Date(tmtMurni.getTime());
+
+                let iterasi = 0;
+                while (!isHariKerja(hasilKerja) && iterasi < 60) {
+                    hasilKerja.setDate(hasilKerja.getDate() + 1);
+                    iterasi++;
+                }
+
+                proyeksiKpNextInput.value = formatYmdLokal(hasilKerja);
+
+                if (infoGeserEl) {
+                    if (iterasi > 0) {
+                        infoGeserEl.textContent = `Digeser ke hari kerja dari ${formatTanggalIndo(tmtMurni)}`;
+                        infoGeserEl.classList.remove('hidden');
+                    } else {
+                        infoGeserEl.classList.add('hidden');
+                    }
+                }
+            };
+
+            tmtPangkatInput.addEventListener('change', hitungProyeksiKp);
+            tmtPangkatInput.addEventListener('input', hitungProyeksiKp);
+        }
+    });
 </script>
 @endpush
 @endsection

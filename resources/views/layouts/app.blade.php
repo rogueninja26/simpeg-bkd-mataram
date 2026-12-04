@@ -332,6 +332,12 @@
                         <span class="truncate">Hierarki Approval</span>
                     </a>
 
+                    <a href="{{ route('administrasi.hari-libur.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('administrasi.hari-libur.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">event_busy</span>
+                        <span class="truncate">Kalender Hari Libur</span>
+                    </a>
+
                     @if($userRole === 'SuperAdmin')
                         <a href="{{ route('admin.users.index') }}"
                            class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.users.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">

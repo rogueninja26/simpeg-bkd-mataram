@@ -5,15 +5,23 @@ namespace App\Http\Controllers\Monitoring;
 use App\Http\Controllers\Controller;
 use App\Models\RiwayatKgb;
 use App\Models\Pegawai;
+use App\Models\HariLibur;
+use App\Services\HariKerjaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\Rule; // <-- 1. TAMBAHAN BARU
-use Carbon\Carbon;
+use Illuminate\Validation\Rule;
 
 class KgbController extends Controller
 {
+    protected HariKerjaService $hariKerjaService;
+
+    public function __construct(HariKerjaService $hariKerjaService)
+    {
+        $this->hariKerjaService = $hariKerjaService;
+    }
+
     public function index(Request $request)
     {
         $query = RiwayatKgb::with('pegawai');
@@ -28,19 +36,21 @@ class KgbController extends Controller
 
         $kgbList = $query->orderBy('tmt_kgb_berikutnya', 'asc')->paginate(15);
 
-        // <-- 2. PERUBAHAN DI SINI: Menggantikan baris $pegawaiList sebelumnya
         $pegawaiList = Pegawai::where('status_kepegawaian', 'PNS')
             ->whereNull('deleted_at')
             ->orderBy('nama_lengkap', 'asc')
             ->get(['id', 'nomor_induk', 'nama_lengkap']);
 
-        return view('monitoring.kgb.index', compact('kgbList', 'pegawaiList'));
+        // Ambil daftar hari libur aktif (tahun ini s/d +5 tahun) untuk kalkulasi real-time di JS
+        $tahunSekarang = now()->year;
+        $daftarHariLibur = HariLibur::getDaftarTanggalAktif($tahunSekarang, $tahunSekarang + 5);
+
+        return view('monitoring.kgb.index', compact('kgbList', 'pegawaiList', 'daftarHariLibur'));
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            // <-- 3. PERUBAHAN DI SINI: Validasi khusus PNS aktif
             'pegawai_id' => [
                 'required',
                 Rule::exists('pegawai', 'id')->where(function ($query) {
@@ -48,20 +58,19 @@ class KgbController extends Controller
                           ->whereNull('deleted_at');
                 }),
             ],
-            'nomor_sk'           => 'required|string|max:100',
-            'tgl_sk'             => 'required|date',
-            'tmt_kgb'            => 'required|date',
-            'tmt_kgb_berikutnya' => 'nullable|date|after:tmt_kgb',
-            'gaji_pokok_lama'    => 'required|numeric|min:0',
-            'gaji_pokok_baru'    => 'required|numeric|min:0',
-            'mkg_tahun'          => 'required|integer|min:0',
-            'mkg_bulan'          => 'required|integer|min:0|max:11',
-            'file_sk'            => 'nullable|file|mimes:pdf|max:5120',
+            'nomor_sk'        => 'required|string|max:100',
+            'tgl_sk'          => 'required|date',
+            'tmt_kgb'         => 'required|date',
+            'gaji_pokok_lama' => 'required|numeric|min:0',
+            'gaji_pokok_baru' => 'required|numeric|min:0',
+            'mkg_tahun'       => 'required|integer|min:0',
+            'mkg_bulan'       => 'required|integer|min:0|max:11',
+            'file_sk'         => 'nullable|file|mimes:pdf|max:5120',
         ]);
 
-        if (empty($validated['tmt_kgb_berikutnya'])) {
-            $validated['tmt_kgb_berikutnya'] = Carbon::parse($validated['tmt_kgb'])->addYears(2)->format('Y-m-d');
-        }
+        // Hitung otomatis +2 tahun dari TMT KGB dan geser ke hari kerja aktif jika jatuh di hari libur/akhir pekan
+        $proyeksi = $this->hariKerjaService->hitungProyeksiTanggal($validated['tmt_kgb'], 2);
+        $validated['tmt_kgb_berikutnya'] = $proyeksi['tanggal_hari_kerja']->format('Y-m-d');
 
         DB::transaction(function () use ($request, $validated) {
             if ($request->hasFile('file_sk')) {
@@ -85,16 +94,19 @@ class KgbController extends Controller
         $oldData = $record->toArray();
 
         $validated = $request->validate([
-            'nomor_sk'           => 'required|string|max:100',
-            'tgl_sk'             => 'required|date',
-            'tmt_kgb'            => 'required|date',
-            'tmt_kgb_berikutnya' => 'required|date|after:tmt_kgb',
-            'gaji_pokok_lama'    => 'required|numeric|min:0',
-            'gaji_pokok_baru'    => 'required|numeric|min:0',
-            'mkg_tahun'          => 'required|integer|min:0',
-            'mkg_bulan'          => 'required|integer|min:0|max:11',
-            'file_sk'            => 'nullable|file|mimes:pdf|max:5120',
+            'nomor_sk'        => 'required|string|max:100',
+            'tgl_sk'          => 'required|date',
+            'tmt_kgb'         => 'required|date',
+            'gaji_pokok_lama' => 'required|numeric|min:0',
+            'gaji_pokok_baru' => 'required|numeric|min:0',
+            'mkg_tahun'       => 'required|integer|min:0',
+            'mkg_bulan'       => 'required|integer|min:0|max:11',
+            'file_sk'         => 'nullable|file|mimes:pdf|max:5120',
         ]);
+
+        // Hitung ulang otomatis +2 tahun dan geser ke hari kerja aktif jika jatuh di hari libur/akhir pekan
+        $proyeksi = $this->hariKerjaService->hitungProyeksiTanggal($validated['tmt_kgb'], 2);
+        $validated['tmt_kgb_berikutnya'] = $proyeksi['tanggal_hari_kerja']->format('Y-m-d');
 
         DB::transaction(function () use ($request, $record, $validated, $oldData) {
             if ($request->hasFile('file_sk')) {

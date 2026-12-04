@@ -14,6 +14,7 @@ use App\Http\Controllers\PenghasilanController;
 use App\Http\Controllers\Admin\UserAccountController;
 use App\Http\Controllers\Admin\MasterReferensiController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Administrasi\HariLiburController;
 use App\Http\Controllers\Referensi\MasterJabatanController;
 use App\Http\Controllers\Referensi\MasterTppController;
 use App\Http\Controllers\Referensi\MasterOrganisasiController;
@@ -286,6 +287,19 @@ Route::middleware('auth')->group(function () {
             Route::post('/pejabat-kunci', [KonfigurasiApprovalController::class, 'updatePejabatKunci'])->name('pejabat');
             Route::post('/hierarki-pegawai', [KonfigurasiApprovalController::class, 'simpanHierarkiPegawai'])->name('pegawai');
             Route::post('/hierarki-massal', [KonfigurasiApprovalController::class, 'simpanHierarkiMassal'])->name('massal');
+        });
+
+    // 12. Manajemen Hari Libur & Kalender Kerja (Khusus SuperAdmin & Operator_Kepegawaian)
+    Route::middleware('role:SuperAdmin,Operator_Kepegawaian')
+        ->prefix('administrasi/hari-libur')
+        ->name('administrasi.hari-libur.')
+        ->group(function () {
+            Route::get('/', [HariLiburController::class, 'index'])->name('index');
+            Route::post('/sync', [HariLiburController::class, 'sync'])->name('sync');
+            Route::post('/', [HariLiburController::class, 'store'])->name('store');
+            Route::put('/{hariLibur}', [HariLiburController::class, 'update'])->name('update');
+            Route::patch('/{hariLibur}/toggle', [HariLiburController::class, 'toggleAktif'])->name('toggle');
+            Route::delete('/{hariLibur}', [HariLiburController::class, 'destroy'])->name('destroy');
         });
 
 });
