@@ -128,6 +128,7 @@ Route::middleware('auth')->group(function () {
     Route::prefix('cuti-presensi')->name('cuti-presensi.')->group(function () {
         Route::get('/', [CutiPresensiController::class, 'index'])->name('index');
         Route::post('/ajukan', [CutiPresensiController::class, 'store'])->name('store');
+        Route::get('/{id}/cetak', [CutiPresensiController::class, 'cetak'])->name('cetak');
 
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
             Route::post('/approval/{id}', [CutiPresensiController::class, 'prosesApproval'])->name('approval');
@@ -170,6 +171,7 @@ Route::middleware('auth')->group(function () {
 
         Route::middleware(['role:SuperAdmin,Operator_Kepegawaian'])->group(function () {
             Route::post('/generate', [PenghasilanController::class, 'generate'])->name('generate');
+            Route::post('/ajukan-approval-bidang', [PenghasilanController::class, 'ajukanApprovalBidang'])->name('ajukan-approval-bidang');
             Route::put('/{rekap}', [PenghasilanController::class, 'update'])->name('update');
         });
     });
@@ -263,6 +265,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/', [ModelDkController::class, 'store'])->name('store');
             Route::put('/{id}', [ModelDkController::class, 'update'])->name('update');
             Route::post('/{id}/approval', [ModelDkController::class, 'prosesApproval'])->name('approval');
+            Route::post('/{id}/ajukan-approval', [ModelDkController::class, 'ajukanApproval'])->name('ajukan-approval');
             Route::delete('/{id}', [ModelDkController::class, 'destroy'])->name('destroy');
         });
     });
@@ -282,6 +285,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/', [KonfigurasiApprovalController::class, 'index'])->name('index');
             Route::post('/pejabat-kunci', [KonfigurasiApprovalController::class, 'updatePejabatKunci'])->name('pejabat');
             Route::post('/hierarki-pegawai', [KonfigurasiApprovalController::class, 'simpanHierarkiPegawai'])->name('pegawai');
+            Route::post('/hierarki-massal', [KonfigurasiApprovalController::class, 'simpanHierarkiMassal'])->name('massal');
         });
 
 });

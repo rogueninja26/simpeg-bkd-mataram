@@ -52,4 +52,10 @@ class PengajuanModelDk extends Model
     {
         return $this->belongsTo(Pegawai::class, 'approve_eselon3_id');
     }
+    public function approvalDokumen()
+    {
+        return $this->hasOne(\App\Models\ApprovalDokumen::class, 'referensi_id')
+            ->where('modul', 'MODEL_DK')
+            ->latest();
+    }
 }

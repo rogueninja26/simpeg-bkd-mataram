@@ -103,6 +103,12 @@
     </div>
     @endif
 
+    @if(session('error'))
+    <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
+        {{ session('error') }}
+    </div>
+    @endif
+
     @if($errors->any())
     <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
         <ul class="list-disc list-inside space-y-1">
@@ -129,9 +135,9 @@
             <select name="status" class="rounded-lg border-slate-300 text-sm py-2 px-3 focus:ring-indigo-500 focus:border-indigo-500">
                 <option value="">Semua Status</option>
                 <option value="Draft" {{ request('status') == 'Draft' ? 'selected' : '' }}>Draft</option>
-                <option value="Diajukan" {{ request('status') == 'Diajukan' ? 'selected' : '' }}>Diajukan (Menunggu Paraf Eselon IV)</option>
-                <option value="Diparaf_Eselon_4" {{ request('status') == 'Diparaf_Eselon_4' ? 'selected' : '' }}>Diparaf Eselon IV (Menunggu Eselon III)</option>
-                <option value="Disetujui_Eselon_3" {{ request('status') == 'Disetujui_Eselon_3' ? 'selected' : '' }}>Disetujui Eselon III (Sah)</option>
+                <option value="Diajukan" {{ request('status') == 'Diajukan' ? 'selected' : '' }}>Diajukan (Diproses di Pusat Approval)</option>
+                <option value="Diparaf_Eselon_4" {{ request('status') == 'Diparaf_Eselon_4' ? 'selected' : '' }}>Diparaf Tahap 1 (Menunggu TTD Akhir)</option>
+                <option value="Disetujui_Eselon_3" {{ request('status') == 'Disetujui_Eselon_3' ? 'selected' : '' }}>Disetujui & Terverifikasi QR</option>
                 <option value="Ditolak" {{ request('status') == 'Ditolak' ? 'selected' : '' }}>Ditolak / Revisi</option>
             </select>
         </div>
@@ -147,10 +153,10 @@
                         <th class="py-3.5 px-4">Pegawai / NIP</th>
                         <th class="py-3.5 px-4">Tahun</th>
                         <th class="py-3.5 px-4">Tanggungan Gaji</th>
-                        <th class="py-3.5 px-4">Pemaraf (Eselon IV)</th>
-                        <th class="py-3.5 px-4">Penyetuju (Eselon III)</th>
+                        <th class="py-3.5 px-4">Pemaraf Tahap 1</th>
+                        <th class="py-3.5 px-4">Penandatangan Akhir</th>
                         <th class="py-3.5 px-4">Status</th>
-                        <th class="py-3.5 px-4 text-right">Aksi</th>
+                        <th class="py-3.5 px-4 text-right">Aksi & Otorisasi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
@@ -167,14 +173,18 @@
                             'Disetujui_Eselon_3' => 'bg-emerald-100 text-emerald-800',
                             'Ditolak' => 'bg-rose-100 text-rose-800',
                         ];
-                        $canParaf4 = !$isPimpinan && $row->status_approval === 'Diajukan' && ($isAdminOrOp || (optional($currentPegawai)->id === $row->paraf_eselon4_id));
-                        $canApprove3 = !$isPimpinan && $row->status_approval === 'Diparaf_Eselon_4' && ($isAdminOrOp || (optional($currentPegawai)->id === $row->approve_eselon3_id));
+                        $apr = $row->approvalDokumen;
+                        $verifyUrl = ($apr && $apr->qr_token) ? route('approval.verify-qr', $apr->qr_token) : null;
                         $canRowEdit = $canEdit && ($isAdminOrOp || (optional($currentPegawai)->id === $row->pegawai_id && in_array($row->status_approval, ['Draft', 'Ditolak'])));
+                        $canSubmitApproval = $canEdit && in_array($row->status_approval, ['Draft', 'Ditolak']) && ($isAdminOrOp || (optional($currentPegawai)->id === $row->pegawai_id));
                     @endphp
                     <tr class="hover:bg-slate-50">
                         <td class="py-3.5 px-4">
                             <div class="font-semibold text-slate-800">{{ $row->snapshot_pegawai_json['nama_lengkap'] ?? $row->pegawai->nama_lengkap }}</div>
                             <div class="text-xs text-slate-500">NIP. {{ $row->snapshot_pegawai_json['nip'] ?? $row->pegawai->nomor_induk }}</div>
+                            @if($apr)
+                                <div class="text-[11px] font-mono text-indigo-600 mt-0.5">Tiket: {{ $apr->nomor_tiket }}</div>
+                            @endif
                         </td>
                         <td class="py-3.5 px-4 font-medium">{{ $row->tahun_berlaku }}</td>
                         <td class="py-3.5 px-4 text-xs text-slate-600 space-y-0.5">
@@ -186,45 +196,58 @@
                             <div>Anak Masuk Gaji: <strong>{{ $anakGajiCount }}</strong></div>
                         </td>
                         <td class="py-3.5 px-4 text-xs">
-                            <div class="font-medium text-slate-700">{{ optional($row->pemarafEselon4)->nama_lengkap ?? 'Belum ditentukan' }}</div>
+                            <div class="font-medium text-slate-700">{{ optional($row->pemarafEselon4)->nama_lengkap ?? 'Kasubag Umum & Kepegawaian' }}</div>
                             @if($row->paraf_eselon4_at)
                                 <span class="text-emerald-600">✓ Diparaf {{ $row->paraf_eselon4_at->format('d/m/Y H:i') }}</span>
                             @endif
                         </td>
                         <td class="py-3.5 px-4 text-xs">
-                            <div class="font-medium text-slate-700">{{ optional($row->penyetujuEselon3)->nama_lengkap ?? 'Belum ditentukan' }}</div>
+                            @if($apr && $apr->prefix_atas_nama)
+                                <div class="text-[11px] font-semibold text-indigo-700">{{ $apr->prefix_atas_nama }}</div>
+                            @endif
+                            <div class="font-medium text-slate-700">
+                                {{ optional(optional($apr)->finalSigner)->nama_lengkap ?? optional($row->penyetujuEselon3)->nama_lengkap ?? 'Sekretaris BKD' }}
+                            </div>
                             @if($row->approve_eselon3_at)
-                                <span class="text-emerald-600">✓ Disetujui {{ $row->approve_eselon3_at->format('d/m/Y H:i') }}</span>
+                                <span class="text-emerald-600">✓ TTE Sah {{ $row->approve_eselon3_at->format('d/m/Y H:i') }}</span>
                             @endif
                         </td>
                         <td class="py-3.5 px-4">
                             <span class="px-2.5 py-1 rounded-full text-xs font-semibold {{ $badgeColors[$row->status_approval] ?? 'bg-slate-100' }}">
                                 {{ str_replace('_', ' ', $row->status_approval) }}
                             </span>
+                            @if($row->status_approval === 'Ditolak' && $row->catatan_penolakan)
+                                <div class="text-[11px] text-rose-600 mt-1 max-w-[180px] truncate" title="{{ $row->catatan_penolakan }}">
+                                    Alasan: {{ $row->catatan_penolakan }}
+                                </div>
+                            @endif
                         </td>
                         <td class="py-3.5 px-4 text-right space-x-1 whitespace-nowrap">
-                            <button type="button" onclick='openPreviewModal(@json($row), @json($row->details))' class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium">
+                            <button type="button"
+                                    onclick='openPreviewModal(@json($row), @json($row->details), @json($apr), @json($verifyUrl))'
+                                    class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium">
                                 Lihat / Cetak Legal
                             </button>
 
-                            @if($canParaf4)
-                            <form action="{{ route('model-dk.approval', $row->id) }}" method="POST" class="inline">
-                                @csrf
-                                <input type="hidden" name="aksi" value="paraf_eselon4">
-                                <button type="submit" onclick="return confirm('Berikan Paraf Eselon IV pada dokumen ini?')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium">
-                                    Paraf Eselon IV
-                                </button>
-                            </form>
-                            @endif
-
-                            @if($canApprove3)
-                            <form action="{{ route('model-dk.approval', $row->id) }}" method="POST" class="inline">
-                                @csrf
-                                <input type="hidden" name="aksi" value="approve_eselon3">
-                                <button type="submit" onclick="return confirm('Setujui secara sah dokumen Model DK ini (Eselon III)?')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium">
-                                    Setujui Eselon III
-                                </button>
-                            </form>
+                            @if($canSubmitApproval)
+                                <form action="{{ route('model-dk.ajukan-approval', $row->id) }}" method="POST" class="inline">
+                                    @csrf
+                                    <button type="submit"
+                                            onclick="return confirm('Ajukan Model DK ini ke Pusat Approval (Kasubag Umum & Kepegawaian -> Sekretaris BKD)?')"
+                                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
+                                        Ajukan Approval
+                                    </button>
+                                </form>
+                            @elseif(in_array($row->status_approval, ['Diajukan', 'Diparaf_Eselon_4']))
+                                <a href="{{ route('approval.index', ['modul' => 'MODEL_DK']) }}"
+                                   class="inline-block px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg text-xs font-semibold">
+                                    Diproses di Pusat Approval
+                                </a>
+                            @elseif($row->status_approval === 'Disetujui_Eselon_3' && $verifyUrl)
+                                <a href="{{ $verifyUrl }}" target="_blank"
+                                   class="inline-block px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-lg text-xs font-semibold">
+                                    Verifikasi QR
+                                </a>
                             @endif
 
                             @if($canRowEdit)
@@ -430,25 +453,14 @@
                 <div id="container_anak_nongaji" class="space-y-4"></div>
             </div>
 
-            {{-- Bagian V: Pejabat Pemaraf (Eselon IV) & Penyetuju (Eselon III) + Lampiran --}}
+            {{-- Bagian V: Rute Approval Otomatis & Lampiran --}}
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5 bg-slate-50 p-5 rounded-xl border border-slate-200">
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Pejabat Pemaraf (Eselon IV)</label>
-                    <select name="paraf_eselon4_id" id="dk_paraf_eselon4_id" class="w-full rounded-xl border-slate-300 text-base py-2.5 px-3.5 bg-white">
-                        <option value="">-- Pilih Pejabat Eselon IV --</option>
-                        @foreach($pejabatEselon4 as $p4)
-                            <option value="{{ $p4->id }}">{{ $p4->nama_lengkap }} ({{ optional($p4->jabatanAktif)->nama_jabatan }})</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Pejabat Penyetuju (Eselon III)</label>
-                    <select name="approve_eselon3_id" id="dk_approve_eselon3_id" class="w-full rounded-xl border-slate-300 text-base py-2.5 px-3.5 bg-white">
-                        <option value="">-- Pilih Pejabat Eselon III --</option>
-                        @foreach($pejabatEselon3 as $p3)
-                            <option value="{{ $p3->id }}">{{ $p3->nama_lengkap }} ({{ optional($p3->jabatanAktif)->nama_jabatan }})</option>
-                        @endforeach
-                    </select>
+                <div class="md:col-span-2 flex items-start gap-3 p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200">
+                    <span class="material-symbols-outlined text-indigo-600 mt-0.5">account_tree</span>
+                    <div class="text-xs text-slate-700 space-y-1">
+                        <div class="font-bold text-slate-900">Alur Paraf & Tanda Tangan Elektronik Terpusat</div>
+                        <p>Saat dokumen diajukan, tiket otomatis dikirim ke <strong>Pusat Approval</strong> dengan urutan: <strong>Kasubag Umum &amp; Kepegawaian</strong> (Paraf) &rarr; <strong>Sekretaris BKD</strong> (TTD Final &amp; QR Code, atau naik ke Kepala Badan bila Sekretaris cuti/SPPD).</p>
+                    </div>
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Bukti Dukung (KK / Buku Nikah / Akta PDF)</label>
@@ -459,7 +471,7 @@
             <div class="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-200">
                 <button type="button" onclick="closeModal('modalFormDk')" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-base font-medium">Batal</button>
                 <button type="submit" name="aksi_submit" value="draft" class="px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-base font-medium">Simpan Draft</button>
-                <button type="submit" name="aksi_submit" value="ajukan" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-base font-semibold">Simpan & Ajukan Paraf</button>
+                <button type="submit" name="aksi_submit" value="ajukan" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-base font-semibold">Simpan &amp; Ajukan ke Pusat Approval</button>
             </div>
         </form>
     </div>
@@ -480,6 +492,7 @@
     </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 let rowIndex = 0;
 let daftarKotaLokal = [];
@@ -1015,8 +1028,6 @@ function openEditModal(row, details) {
     document.getElementById('dk_mkg_bulan').value          = s.mkg_bulan || 0;
     document.getElementById('dk_tmt_kgb_berikutnya').value = s.tmt_kgb_berikutnya || '';
     document.getElementById('dk_alamat_domisili').value    = s.alamat_domisili || '';
-    document.getElementById('dk_paraf_eselon4_id').value   = row.paraf_eselon4_id || '';
-    document.getElementById('dk_approve_eselon3_id').value = row.approve_eselon3_id || '';
 
     setAutoLockField('dk_nama_lengkap', Boolean(s.nama_lengkap));
     setAutoLockField('dk_nip', Boolean(s.nip));
@@ -1103,23 +1114,47 @@ function applyWilayahToAlamat() {
     alamatEl.value = `${current}, Kel/Desa ${kel}, Kec. ${kec}, ${kota}, ${prov}${pos}`;
 }
 
-function openPreviewModal(row, details) {
+function openPreviewModal(row, details, apr = null, verifyUrl = null) {
     const s = row.snapshot_pegawai_json || {};
     const pasangan = details.filter(d => d.kategori_tabel === 'PASANGAN');
     const anakGaji = details.filter(d => d.kategori_tabel === 'ANAK_MASUK_GAJI');
     const anakNonGaji = details.filter(d => d.kategori_tabel === 'ANAK_TIDAK_MASUK_GAJI');
     const nipPasangan = pasangan.length > 0 ? (pasangan[0].nip_pasangan || '-') : '-';
 
-    const parafStatus = row.paraf_eselon4_at
-        ? `<span class="text-emerald-700 font-bold">[DIPARAF ESELON IV: ${row.pemaraf_eselon4?.nama_lengkap || ''}]</span>`
-        : `<span class="text-slate-400">[Menunggu Paraf Eselon IV]</span>`;
+    const isSigned = apr && apr.status === 'DISETUJUI' && verifyUrl;
+    const finalSignerObj = isSigned && apr.final_signer ? apr.final_signer : row.penyetuju_eselon3;
+    const signerNama = finalSignerObj?.nama_lengkap || finalSignerObj?.nama || '........................................';
+    const signerNip = finalSignerObj?.nomor_induk || finalSignerObj?.nip || '........................................';
 
-    const approveStatus = row.approve_eselon3_at
-        ? `<div class="font-bold underline">${row.penyetuju_eselon3?.nama_lengkap || ''}</div><div>NIP. ${row.penyetuju_eselon3?.nomor_induk || ''}</div><div class="text-[10px] text-emerald-700">[DISETUJUI SECARA ELEKTRONIK]</div>`
-        : `<div class="h-12"></div><div>( ........................................ )</div>`;
+    const jabatanHeaderHtml = isSigned && apr.prefix_atas_nama
+        ? `<div class="font-semibold">${apr.prefix_atas_nama}</div><div class="font-bold">Sekretaris Badan Keuangan Daerah,</div>`
+        : `<div class="font-bold">Sekretaris Badan Keuangan Daerah</div><div class="font-bold">Kota Mataram,</div>`;
+
+    const parafStatus = row.paraf_eselon4_at
+        ? `<div class="text-[9.5pt] text-emerald-700 font-semibold mt-0.5">[Paraf Tahap 1: ${row.pemaraf_eselon4?.nama_lengkap || 'Terverifikasi'}]</div>`
+        : '';
+
+    const approveStatus = isSigned
+        ? `
+            <div class="my-1.5 flex flex-col items-center justify-center">
+                <div id="qr-tte-model-dk" class="p-1 bg-white border border-black inline-block"></div>
+                <div class="text-[7.5pt] font-mono mt-0.5">TTE Sah • Tiket: ${apr.nomor_tiket}</div>
+            </div>
+            <div class="font-bold underline uppercase">${signerNama}</div>
+            <div>NIP. ${signerNip}</div>
+        `
+        : `
+            ${parafStatus}
+            <div class="h-14 flex items-center justify-center text-[9pt] italic text-slate-400">
+                [Menunggu Tanda Tangan Elektronik]
+            </div>
+            <div>( ........................................ )</div>
+            <div>NIP. ........................................</div>
+        `;
 
     document.getElementById('previewPrintArea').innerHTML = `
-        <div class="text-center font-bold text-sm underline mb-3">LAMPIRAN DATA PEGAWAI NEGERI SIPIL (MODEL DK)</div>
+        <div class="text-center font-bold text-sm underline mb-1">LAMPIRAN DATA PEGAWAI NEGERI SIPIL (MODEL DK)</div>
+        ${row.nomor_dokumen ? `<div class="text-center text-[10pt] mb-3">Nomor: ${row.nomor_dokumen}</div>` : '<div class="mb-3"></div>'}
         <div class="font-bold mb-1">DATA PEGAWAI</div>
         <table class="w-full border-collapse mb-3">
             <tr><td class="w-6">1.</td><td class="w-52">Nama Lengkap</td><td class="w-4">:</td><td>${s.nama_lengkap || '-'}</td><td>NIP. ${s.nip || '-'}</td></tr>
@@ -1218,21 +1253,36 @@ function openPreviewModal(row, details) {
 
         <div class="grid grid-cols-2 gap-8 pt-2 text-center">
             <div>
-                <div>Mengetahui / Menyetujui,</div>
-                <div class="font-bold">Pejabat Eselon III</div>
-                <div class="my-1.5">${parafStatus}</div>
+                <div>Mengetahui / Mengesahkan,</div>
+                ${jabatanHeaderHtml}
                 ${approveStatus}
             </div>
             <div>
                 <div>Mataram, ${row.tgl_pengajuan ? row.tgl_pengajuan.substring(0,10) : ''}</div>
                 <div class="font-bold">Yang Menerangkan,</div>
-                <div class="h-12"></div>
-                <div class="font-bold underline">${s.nama_lengkap || '-'}</div>
+                <div class="h-14"></div>
+                <div class="font-bold underline uppercase">${s.nama_lengkap || '-'}</div>
                 <div>NIP. ${s.nip || '-'}</div>
             </div>
         </div>
     `;
+
     document.getElementById('modalPreviewDk').classList.remove('hidden');
+
+    if (isSigned) {
+        const qrContainer = document.getElementById('qr-tte-model-dk');
+        if (qrContainer && typeof QRCode !== 'undefined') {
+            qrContainer.innerHTML = '';
+            new QRCode(qrContainer, {
+                text: verifyUrl,
+                width: 76,
+                height: 76,
+                colorDark: '#000000',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+    }
 }
 </script>
 @endsection

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ApprovalDokumen;
 use App\Models\Pegawai;
 use App\Models\Keluarga;
 use App\Models\PengajuanModelDk;
 use App\Models\PengajuanModelDkDetail;
+use App\Services\ApprovalRoutingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -77,6 +79,34 @@ class ModelDkController extends Controller
         }
     }
 
+    /**
+     * Helper terpusat untuk mengirim dokumen Model DK ke Unified Approval Engine
+     * tanpa membuat tiket ganda jika tiket MENUNGGU / DIPROSES / DISETUJUI sudah ada.
+     */
+    private function dispatchToUnifiedApproval(PengajuanModelDk $pengajuan, Pegawai $pegawai, ApprovalRoutingService $routingService): ApprovalDokumen
+    {
+        $existing = ApprovalDokumen::where('modul', 'MODEL_DK')
+            ->where('referensi_id', $pengajuan->id)
+            ->whereIn('status', ['MENUNGGU', 'DIPROSES', 'DISETUJUI'])
+            ->first();
+
+        if ($existing) {
+            return $existing;
+        }
+
+        $namaPegawai = $pegawai->nama_lengkap ?? 'Pegawai';
+        $nipPegawai  = $pegawai->nomor_induk ?? '-';
+
+        return $routingService->initiateApproval([
+            'modul'              => 'MODEL_DK',
+            'referensi_tabel'    => 'pengajuan_model_dk',
+            'referensi_id'       => $pengajuan->id,
+            'judul_dokumen'      => "Daftar Keluarga (Model DK) Th. {$pengajuan->tahun_berlaku} - {$namaPegawai} (NIP. {$nipPegawai})",
+            'pemohon_pegawai_id' => $pegawai->id,
+            'tanggal_dokumen'    => $pengajuan->tgl_pengajuan ? Carbon::parse($pengajuan->tgl_pengajuan)->toDateString() : now()->toDateString(),
+        ]);
+    }
+
     public function index(Request $request)
     {
         $role = $this->getNormalizedRole();
@@ -88,7 +118,9 @@ class ModelDkController extends Controller
             'pegawai.unitKerjaAktif',
             'pemarafEselon4',
             'penyetujuEselon3',
-            'details'
+            'details',
+            'approvalDokumen.finalSigner',
+            'approvalDokumen.steps.approver',
         ])->orderByDesc('created_at');
 
         if ($role === 'pegawai' && $currentPegawai) {
@@ -145,7 +177,6 @@ class ModelDkController extends Controller
             'riwayatPangkat' => function ($q) {
                 $q->where('is_aktif', true)->with('golongan')->orderByDesc('tmt_pangkat');
             },
-            // Ambil seluruh riwayat KGB terbaru agar sinkron langsung dengan modul Monitoring KGB
             'riwayatKgb' => function ($q) {
                 $q->orderByDesc('tmt_kgb')->orderByDesc('id');
             },
@@ -166,11 +197,9 @@ class ModelDkController extends Controller
             $tmtPangkat  = optional($pangkatAktif->tmt_pangkat)->format('Y-m-d');
         }
 
-        // Ambil TMT awal masuk untuk perhitungan MKG dinamis
         $rawTmtMasuk = $pegawai->tmt_awal_masuk ?? $pegawai->tmt_cpns ?? $tmtPangkat;
         $tmtMasukStr = $rawTmtMasuk ? Carbon::parse($rawTmtMasuk)->format('Y-m-d') : null;
 
-        // Sinkronisasi TMT Berkala Berikutnya dari Monitoring KGB (otomatis hitung +2 tahun jika kolom berikutnya kosong)
         $tmtKgbBerikutnya = null;
         if ($kgbTerbaru) {
             if (!empty($kgbTerbaru->tmt_kgb_berikutnya)) {
@@ -216,7 +245,7 @@ class ModelDkController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, ApprovalRoutingService $routingService)
     {
         if (!$this->canModify()) {
             abort(403, 'Role Anda hanya memiliki akses melihat data.');
@@ -234,7 +263,9 @@ class ModelDkController extends Controller
 
         $this->validateModelDkRequest($request);
 
-        DB::transaction(function () use ($request, $pegawaiId, $user) {
+        $tiketCreated = null;
+
+        DB::transaction(function () use ($request, $pegawaiId, $user, $routingService, &$tiketCreated) {
             $pegawai = Pegawai::findOrFail($pegawaiId);
 
             $pegawai->update([
@@ -271,7 +302,8 @@ class ModelDkController extends Controller
                 'nip_pasangan'       => $request->input('nip_pasangan_utama'),
             ];
 
-            $statusAwal = $request->input('aksi_submit') === 'ajukan' ? 'Diajukan' : 'Draft';
+            $isAjukan   = $request->input('aksi_submit') === 'ajukan';
+            $statusAwal = $isAjukan ? 'Diajukan' : 'Draft';
 
             $pengajuan = PengajuanModelDk::create([
                 'pegawai_id'            => $pegawaiId,
@@ -286,12 +318,20 @@ class ModelDkController extends Controller
             ]);
 
             $this->syncKeluargaDanDetail($pengajuan, $pegawaiId, $request);
+
+            if ($isAjukan) {
+                $tiketCreated = $this->dispatchToUnifiedApproval($pengajuan, $pegawai, $routingService);
+            }
         });
 
-        return redirect()->route('model-dk.index')->with('success', 'Dokumen Model DK berhasil disimpan dan disinkronkan dengan data keluarga.');
+        $pesan = $tiketCreated
+            ? "Dokumen Model DK berhasil diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
+            : 'Dokumen Model DK berhasil disimpan sebagai Draft.';
+
+        return redirect()->route('model-dk.index')->with('success', $pesan);
     }
 
-    public function update(Request $request, $id)
+    public function update(Request $request, $id, ApprovalRoutingService $routingService)
     {
         if (!$this->canModify()) {
             abort(403, 'Akses ditolak.');
@@ -309,7 +349,9 @@ class ModelDkController extends Controller
 
         $this->validateModelDkRequest($request);
 
-        DB::transaction(function () use ($request, $pengajuan) {
+        $tiketCreated = null;
+
+        DB::transaction(function () use ($request, $pengajuan, $routingService, &$tiketCreated) {
             $pegawai = Pegawai::findOrFail($pengajuan->pegawai_id);
 
             $pegawai->update([
@@ -348,7 +390,8 @@ class ModelDkController extends Controller
                 'nip_pasangan'       => $request->input('nip_pasangan_utama'),
             ];
 
-            $statusBaru = $request->input('aksi_submit') === 'ajukan' ? 'Diajukan' : $pengajuan->status_approval;
+            $isAjukan   = $request->input('aksi_submit') === 'ajukan';
+            $statusBaru = $isAjukan ? 'Diajukan' : $pengajuan->status_approval;
 
             $pengajuan->update([
                 'tahun_berlaku'         => $request->tahun_berlaku,
@@ -362,9 +405,42 @@ class ModelDkController extends Controller
 
             $pengajuan->details()->delete();
             $this->syncKeluargaDanDetail($pengajuan, $pengajuan->pegawai_id, $request);
+
+            if ($isAjukan) {
+                $tiketCreated = $this->dispatchToUnifiedApproval($pengajuan, $pegawai, $routingService);
+            }
         });
 
-        return redirect()->route('model-dk.index')->with('success', 'Perubahan Model DK berhasil disimpan.');
+        $pesan = $tiketCreated
+            ? "Perubahan Model DK berhasil diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
+            : 'Perubahan Model DK berhasil disimpan.';
+
+        return redirect()->route('model-dk.index')->with('success', $pesan);
+    }
+
+    /**
+     * Endpoint tombol "Ajukan Approval" dari tabel daftar Model DK (Draft / Ditolak -> Pusat Approval).
+     */
+    public function ajukanApproval($id, ApprovalRoutingService $routingService)
+    {
+        if (!$this->canModify()) {
+            abort(403, 'Akses ditolak.');
+        }
+
+        $pengajuan = PengajuanModelDk::with('pegawai')->findOrFail($id);
+
+        if (!in_array($pengajuan->status_approval, ['Draft', 'Ditolak'])) {
+            return back()->with('error', 'Dokumen ini sedang diproses atau sudah disetujui.');
+        }
+
+        $tiket = $this->dispatchToUnifiedApproval($pengajuan, $pengajuan->pegawai, $routingService);
+
+        $pengajuan->update([
+            'status_approval'   => 'Diajukan',
+            'catatan_penolakan' => null,
+        ]);
+
+        return back()->with('success', "Dokumen Model DK berhasil diteruskan ke Pusat Approval (Tiket: {$tiket->nomor_tiket}).");
     }
 
     private function syncKeluargaDanDetail(PengajuanModelDk $pengajuan, int $pegawaiId, Request $request)
@@ -435,64 +511,8 @@ class ModelDkController extends Controller
 
     public function prosesApproval(Request $request, $id)
     {
-        $pengajuan = PengajuanModelDk::findOrFail($id);
-        $role = $this->getNormalizedRole();
-        $currentPegawai = Pegawai::where('user_id', Auth::id())->first();
-
-        $aksi = $request->input('aksi');
-        $catatan = $request->input('catatan');
-
-        if ($aksi === 'paraf_eselon4') {
-            $isAuthorized = in_array($role, ['superadmin', 'operatorkepegawaian'])
-                || ($currentPegawai && $pengajuan->paraf_eselon4_id === $currentPegawai->id);
-
-            if (!$isAuthorized) {
-                abort(403, 'Anda bukan pejabat pemaraf Eselon IV yang ditunjuk.');
-            }
-
-            $pengajuan->update([
-                'status_approval'  => 'Diparaf_Eselon_4',
-                'paraf_eselon4_id' => $pengajuan->paraf_eselon4_id ?? optional($currentPegawai)->id,
-                'paraf_eselon4_at' => now(),
-                'catatan_eselon4'  => $catatan,
-            ]);
-
-            return back()->with('success', 'Dokumen Model DK berhasil diparaf Eselon IV.');
-        }
-
-        if ($aksi === 'approve_eselon3') {
-            $isAuthorized = in_array($role, ['superadmin', 'operatorkepegawaian'])
-                || ($currentPegawai && $pengajuan->approve_eselon3_id === $currentPegawai->id);
-
-            if (!$isAuthorized) {
-                abort(403, 'Anda bukan pejabat penyetuju Eselon III yang ditunjuk.');
-            }
-
-            $pengajuan->update([
-                'status_approval'    => 'Disetujui_Eselon_3',
-                'approve_eselon3_id' => $pengajuan->approve_eselon3_id ?? optional($currentPegawai)->id,
-                'approve_eselon3_at' => now(),
-                'catatan_eselon3'    => $catatan,
-                'nomor_dokumen'      => $pengajuan->nomor_dokumen ?? ('800/' . str_pad($pengajuan->id, 4, '0', STR_PAD_LEFT) . '/BKD/' . $pengajuan->tahun_berlaku),
-            ]);
-
-            return back()->with('success', 'Dokumen Model DK resmi disetujui Eselon III.');
-        }
-
-        if ($aksi === 'tolak') {
-            if ($role === 'pimpinan') {
-                abort(403, 'Role Pimpinan tidak dapat mengubah status dokumen.');
-            }
-
-            $pengajuan->update([
-                'status_approval'   => 'Ditolak',
-                'catatan_penolakan' => $catatan,
-            ]);
-
-            return back()->with('success', 'Pengajuan Model DK dikembalikan/ditolak.');
-        }
-
-        return back();
+        return redirect()->route('approval.index', ['modul' => 'MODEL_DK'])
+            ->with('success', 'Proses paraf dan tanda tangan Model DK kini terpusat di menu Pusat Approval.');
     }
 
     public function destroy($id)
@@ -505,6 +525,12 @@ class ModelDkController extends Controller
         if ($pengajuan->file_bukti_path) {
             Storage::disk('public')->delete($pengajuan->file_bukti_path);
         }
+
+        ApprovalDokumen::where('modul', 'MODEL_DK')
+            ->where('referensi_id', $pengajuan->id)
+            ->whereIn('status', ['MENUNGGU', 'DIPROSES'])
+            ->delete();
+
         $pengajuan->delete();
 
         return back()->with('success', 'Data pengajuan Model DK berhasil dihapus.');

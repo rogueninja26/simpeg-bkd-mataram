@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\UpdateRekapPenghasilanRequest;
+use App\Models\ApprovalDokumen;
 use App\Models\AuditLog;
 use App\Models\MasterUnitKerja;
+use App\Models\Pegawai;
 use App\Models\RekapPenghasilanBulanan;
+use App\Services\ApprovalRoutingService;
 use App\Services\PenghasilanService;
+use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Exception;
 
 class PenghasilanController extends Controller
 {
@@ -62,8 +65,13 @@ class PenghasilanController extends Controller
 
         $rekapList = $query->orderBy('id', 'asc')->paginate(20)->withQueryString();
 
-        // Ringkasan KPI periode aktif
-        $summaryQuery = RekapPenghasilanBulanan::where('bulan', $bulan)->where('tahun', $tahun);
+        // Ringkasan KPI periode aktif (mengikuti filter bidang jika dipilih)
+        $summaryQuery = RekapPenghasilanBulanan::where('bulan', $bulan)
+            ->where('tahun', $tahun)
+            ->when($unitId, function ($q) use ($unitId) {
+                $q->whereHas('pegawai', fn($pq) => $pq->where('unit_kerja_aktif_id', $unitId));
+            });
+
         $kpi = [
             'total_pegawai' => (clone $summaryQuery)->count(),
             'total_pagu' => (clone $summaryQuery)->sum('pagu_dasar'),
@@ -77,6 +85,17 @@ class PenghasilanController extends Controller
 
         $unitKerjaList = MasterUnitKerja::orderBy('kode_unit')->get();
 
+        // Status tiket approval REKAP_TPP per Bidang untuk periode bulan & tahun aktif
+        $approvalPerBidang = ApprovalDokumen::with(['finalSigner', 'steps.approver'])
+            ->where('modul', 'REKAP_TPP')
+            ->where('referensi_tabel', 'master_unit_kerja')
+            ->whereYear('tanggal_dokumen', $tahun)
+            ->whereMonth('tanggal_dokumen', $bulan)
+            ->latest()
+            ->get()
+            ->unique('referensi_id')
+            ->keyBy('referensi_id');
+
         return view('penghasilan.index', compact(
             'rekapList',
             'bulan',
@@ -86,7 +105,8 @@ class PenghasilanController extends Controller
             'unitId',
             'search',
             'kpi',
-            'unitKerjaList'
+            'unitKerjaList',
+            'approvalPerBidang'
         ));
     }
 
@@ -183,6 +203,85 @@ class PenghasilanController extends Controller
     }
 
     /**
+     * Ajukan Rekap TPP per Bidang ke Pusat Approval (Paraf Kasubag -> Kabid -> Sekretaris/Kaban)
+     */
+    public function ajukanApprovalBidang(Request $request, ApprovalRoutingService $routingService)
+    {
+        $role = Auth::user()->role->nama_role ?? '';
+        abort_unless(in_array($role, ['SuperAdmin', 'Operator_Kepegawaian'], true), 403);
+
+        $validated = $request->validate([
+            'bulan'         => ['required', 'integer', 'between:1,12'],
+            'tahun'         => ['required', 'integer', 'min:2020', 'max:2100'],
+            'unit_kerja_id' => ['required', 'exists:master_unit_kerja,id'],
+        ]);
+
+        $bulan = (int) $validated['bulan'];
+        $tahun = (int) $validated['tahun'];
+        $unitId = (int) $validated['unit_kerja_id'];
+        $unitKerja = MasterUnitKerja::findOrFail($unitId);
+
+        // Cegah pengajuan ganda jika tiket bidang pada periode ini masih aktif atau sudah disetujui
+        $existingTiket = ApprovalDokumen::where('modul', 'REKAP_TPP')
+            ->where('referensi_tabel', 'master_unit_kerja')
+            ->where('referensi_id', $unitId)
+            ->whereYear('tanggal_dokumen', $tahun)
+            ->whereMonth('tanggal_dokumen', $bulan)
+            ->whereIn('status', ['MENUNGGU', 'DIPROSES', 'DISETUJUI'])
+            ->first();
+
+        if ($existingTiket) {
+            return back()->with('error', "Rekap TPP {$unitKerja->nama_unit} periode {$bulan}/{$tahun} sudah memiliki tiket approval ({$existingTiket->nomor_tiket} - {$existingTiket->status}).");
+        }
+
+        // Ambil daftar rekap bidang tersebut
+        $recordsBidang = RekapPenghasilanBulanan::where('bulan', $bulan)
+            ->where('tahun', $tahun)
+            ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $unitId))
+            ->get();
+
+        if ($recordsBidang->isEmpty()) {
+            return back()->with('error', "Belum ada data Rekap TPP untuk {$unitKerja->nama_unit} pada periode {$bulan}/{$tahun}. Silakan klik Generate terlebih dahulu.");
+        }
+
+        // Pastikan tidak ada baris yang masih berstatus Draft (harus sudah Diverifikasi_Kepegawaian)
+        $masihDraft = $recordsBidang->where('status_pencairan', 'Draft')->count();
+        if ($masihDraft > 0) {
+            return back()->with('error', "Masih terdapat {$masihDraft} pegawai berstatus Draft pada {$unitKerja->nama_unit}. Ubah status menjadi Diverifikasi Kepegawaian terlebih dahulu.");
+        }
+
+        // Tentukan perwakilan pemohon dari unit kerja tersebut untuk pencarian hierarki struktural bidang
+        $perwakilanPegawai = Pegawai::where('unit_kerja_aktif_id', $unitId)
+            ->where('is_aktif', true)
+            ->orderByRaw("CASE WHEN jabatan_aktif_id IS NOT NULL THEN 0 ELSE 1 END")
+            ->first();
+
+        $pemohonId = $perwakilanPegawai->id ?? (Auth::user()->pegawai_id ?? Pegawai::value('id'));
+        $tanggalPeriode = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ][$bulan] ?? $bulan;
+
+        $totalPegawai = $recordsBidang->count();
+        $totalBersih = number_format((float) $recordsBidang->sum('nominal_bersih_cair'), 0, ',', '.');
+
+        $tiket = $routingService->initiateApproval([
+            'modul'              => 'REKAP_TPP',
+            'referensi_tabel'    => 'master_unit_kerja',
+            'referensi_id'       => $unitId,
+            'judul_dokumen'      => "Rekap TPP {$unitKerja->nama_unit} - {$namaBulan} {$tahun} ({$totalPegawai} Pegawai • Rp {$totalBersih})",
+            'pemohon_pegawai_id' => $pemohonId,
+            'tanggal_dokumen'    => $tanggalPeriode,
+        ]);
+
+        return redirect()
+            ->route('penghasilan.index', ['bulan' => $bulan, 'tahun' => $tahun, 'unit_kerja_id' => $unitId])
+            ->with('success', "Rekap TPP {$unitKerja->nama_unit} periode {$namaBulan} {$tahun} berhasil dikirim ke Pusat Approval (Tiket: {$tiket->nomor_tiket}).");
+    }
+
+    /**
      * Transisi status pencairan satuan
      */
     public function ubahStatus(Request $request, RekapPenghasilanBulanan $rekap)
@@ -195,7 +294,6 @@ class PenghasilanController extends Controller
         $role = Auth::user()->role->nama_role;
         $targetStatus = $request->input('status_pencairan');
 
-        // Pemisahan kewenangan antar tahap pencairan
         if (in_array($targetStatus, ['Diverifikasi_Kepegawaian', 'Draft'], true)
             && !in_array($role, ['SuperAdmin', 'Operator_Kepegawaian'], true)) {
             abort(403, 'Hanya Operator Kepegawaian atau SuperAdmin yang dapat melakukan verifikasi kepegawaian.');
@@ -246,13 +344,14 @@ class PenghasilanController extends Controller
     }
 
     /**
-     * Cetak Daftar Nominatif Pembayaran TPP & Honorarium (Print-ready PDF/Browser)
+     * Cetak Daftar Nominatif Pembayaran TPP & Honorarium (Print-ready PDF/Browser + Info QR TTE)
      */
     public function cetakNominatif(Request $request)
     {
         $bulan = (int) $request->input('bulan', date('n'));
         $tahun = (int) $request->input('tahun', date('Y'));
         $jenis = $request->input('jenis_pembayaran');
+        $unitId = $request->input('unit_kerja_id');
 
         $query = RekapPenghasilanBulanan::with([
             'pegawai.jabatanAktif',
@@ -268,8 +367,31 @@ class PenghasilanController extends Controller
             $query->where('jenis_pembayaran', $jenis);
         }
 
+        if ($unitId) {
+            $query->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $unitId));
+        }
+
         $dataNominatif = $query->orderBy('id', 'asc')->get();
 
-        return view('penghasilan.cetak_nominatif', compact('dataNominatif', 'bulan', 'tahun', 'jenis'));
+        $approvalDokumen = null;
+        if ($unitId) {
+            $approvalDokumen = ApprovalDokumen::with(['finalSigner', 'steps.approver'])
+                ->where('modul', 'REKAP_TPP')
+                ->where('referensi_tabel', 'master_unit_kerja')
+                ->where('referensi_id', $unitId)
+                ->whereYear('tanggal_dokumen', $tahun)
+                ->whereMonth('tanggal_dokumen', $bulan)
+                ->latest()
+                ->first();
+        }
+
+        return view('penghasilan.cetak_nominatif', compact(
+            'dataNominatif',
+            'bulan',
+            'tahun',
+            'jenis',
+            'unitId',
+            'approvalDokumen'
+        ));
     }
 }

@@ -74,4 +74,10 @@ class SuratTugasSppd extends Model
             ? 'Luar Daerah'
             : 'Dalam Kota';
     }
+    public function approvalDokumen()
+    {
+        return $this->hasOne(ApprovalDokumen::class, 'referensi_id')
+            ->whereIn('modul', ['SPPD_DALAM', 'SPPD_LUAR'])
+            ->latest();
+    }
 }

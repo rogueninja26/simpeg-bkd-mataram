@@ -8,7 +8,7 @@
     <div class="mb-6 flex flex-col md:flex-row md:items-center md:justify-between">
         <div>
             <h1 class="text-2xl font-bold text-slate-800">Cuti, Izin & Rekap Presensi</h1>
-            <p class="text-sm text-slate-500">Pengajuan cuti mandiri pegawai, persetujuan pimpinan, dan sinkronisasi presensi bulanan BKD Kota Mataram.</p>
+            <p class="text-sm text-slate-500">Pengajuan cuti mandiri pegawai, persetujuan terpusat, dan sinkronisasi presensi bulanan BKD Kota Mataram.</p>
         </div>
     </div>
 
@@ -68,9 +68,9 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Atasan Langsung (Pejabat Penilai)</label>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Atasan Langsung (Opsional — Otomatis dari Hierarki)</label>
                     <select name="atasan_id" class="w-full rounded-lg border-slate-300 text-sm focus:ring-blue-500 focus:border-blue-500">
-                        <option value="">-- Pilih Atasan Langsung --</option>
+                        <option value="">-- Otomatis Mengikuti Hierarki Approval --</option>
                         @foreach($daftarAtasan as $atasan)
                             <option value="{{ $atasan->id }}">
                                 {{ $atasan->nama_lengkap }} ({{ $atasan->jabatan->nama_jabatan ?? '-' }})
@@ -109,7 +109,7 @@
                 </div>
 
                 <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition">
-                    Kirim Pengajuan
+                    Kirim &amp; Ajukan ke Pusat Approval
                 </button>
             </form>
         </div>
@@ -124,15 +124,28 @@
                             <th class="px-3 py-2.5 text-left font-semibold text-slate-600">Pegawai</th>
                             <th class="px-3 py-2.5 text-left font-semibold text-slate-600">Jenis & Tanggal</th>
                             <th class="px-3 py-2.5 text-center font-semibold text-slate-600">Status</th>
-                            <th class="px-3 py-2.5 text-right font-semibold text-slate-600">Aksi</th>
+                            <th class="px-3 py-2.5 text-right font-semibold text-slate-600">Aksi & Cetak</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @forelse($daftarCuti as $item)
+                            @php
+                                $apr = $item->approvalDokumen;
+                                $verifyUrl = ($apr && $apr->qr_token) ? route('approval.verify-qr', $apr->qr_token) : null;
+                                $badge = [
+                                    'Diajukan' => 'bg-amber-100 text-amber-800',
+                                    'Disetujui_Atasan' => 'bg-sky-100 text-sky-800',
+                                    'Disetujui_Kaban' => 'bg-emerald-100 text-emerald-800',
+                                    'Ditolak' => 'bg-rose-100 text-rose-800',
+                                ][$item->status_approval] ?? 'bg-slate-100 text-slate-800';
+                            @endphp
                             <tr>
                                 <td class="px-3 py-3">
                                     <div class="font-semibold text-slate-800">{{ $item->pegawai->nama_lengkap }}</div>
                                     <div class="text-xs text-slate-500">{{ $item->pegawai->nomor_induk }}</div>
+                                    @if($apr)
+                                        <div class="text-[11px] font-mono text-indigo-600 mt-0.5">Tiket: {{ $apr->nomor_tiket }}</div>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-3">
                                     <span class="font-medium text-blue-700">{{ $item->label_jenis }}</span>
@@ -143,35 +156,34 @@
                                     <div class="text-xs text-slate-400 italic mt-0.5">"{{ \Illuminate\Support\Str::limit($item->alasan, 45) }}"</div>
                                 </td>
                                 <td class="px-3 py-3 text-center">
-                                    @php
-                                        $badge = [
-                                            'Diajukan' => 'bg-amber-100 text-amber-800',
-                                            'Disetujui_Atasan' => 'bg-sky-100 text-sky-800',
-                                            'Disetujui_Kaban' => 'bg-emerald-100 text-emerald-800',
-                                            'Ditolak' => 'bg-rose-100 text-rose-800',
-                                        ][$item->status_approval] ?? 'bg-slate-100 text-slate-800';
-                                    @endphp
                                     <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold {{ $badge }}">
                                         {{ str_replace('_', ' ', $item->status_approval) }}
                                     </span>
                                     @if($item->nomor_surat)
                                         <div class="text-[11px] text-slate-500 mt-1">No: {{ $item->nomor_surat }}</div>
                                     @endif
+                                    @if($item->status_approval === 'Ditolak' && $item->catatan_penolakan)
+                                        <div class="text-[11px] text-rose-600 mt-0.5 max-w-[160px] truncate" title="{{ $item->catatan_penolakan }}">
+                                            Alasan: {{ $item->catatan_penolakan }}
+                                        </div>
+                                    @endif
                                 </td>
-                                <td class="px-3 py-3 text-right">
-                                    @if(in_array($roleName, ['Superadmin', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban']) && !in_array($item->status_approval, ['Disetujui_Kaban', 'Ditolak']))
-                                        <button type="button"
-                                            onclick="openModalApproval({{ $item->id }}, '{{ $item->pegawai->nama_lengkap }}', '{{ $item->status_approval }}')"
-                                            class="bg-slate-800 hover:bg-slate-900 text-white text-xs px-3 py-1.5 rounded-md font-medium">
-                                            Proses
-                                        </button>
-                                    @elseif($item->file_surat_tte_path)
-                                        <a href="{{ asset('storage/' . $item->file_surat_tte_path) }}" target="_blank"
-                                            class="text-xs text-blue-600 hover:underline font-medium">
-                                            Unduh SK Cuti
+                                <td class="px-3 py-3 text-right space-x-1 whitespace-nowrap">
+                                    <a href="{{ route('cuti-presensi.cetak', $item->id) }}" target="_blank"
+                                       class="inline-block bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs px-2.5 py-1.5 rounded-md font-medium">
+                                        Cetak Legal
+                                    </a>
+
+                                    @if(!in_array($item->status_approval, ['Disetujui_Kaban', 'Ditolak']))
+                                        <a href="{{ route('approval.index', ['modul' => 'CUTI']) }}"
+                                           class="inline-block bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs px-2.5 py-1.5 rounded-md font-semibold">
+                                            Pusat Approval
                                         </a>
-                                    @else
-                                        <span class="text-xs text-slate-400">-</span>
+                                    @elseif($item->status_approval === 'Disetujui_Kaban' && $verifyUrl)
+                                        <a href="{{ $verifyUrl }}" target="_blank"
+                                           class="inline-block bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-xs px-2.5 py-1.5 rounded-md font-semibold">
+                                            Verifikasi QR
+                                        </a>
                                     @endif
                                 </td>
                             </tr>
@@ -251,52 +263,6 @@
     </div>
 </div>
 
-<!-- Modal Approval -->
-<div id="modalApproval" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-        <h3 class="text-lg font-bold text-slate-800 mb-1">Persetujuan Cuti / Izin</h3>
-        <p id="modalPegawaiNama" class="text-xs text-slate-500 mb-4"></p>
-
-        <form id="formApproval" method="POST" enctype="multipart/form-data" class="space-y-4">
-            @csrf
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Keputusan Persetujuan</label>
-                <select name="status_approval" id="selectStatusApproval" required onchange="toggleAlasanTolak()"
-                    class="w-full rounded-lg border-slate-300 text-sm">
-                    <option value="Disetujui_Atasan">Setujui Tahap 1 (Disetujui Atasan)</option>
-                    <option value="Disetujui_Kaban">Setujui Final (Disetujui Kaban & Sinkron Presensi)</option>
-                    <option value="Ditolak">Tolak Pengajuan</option>
-                </select>
-            </div>
-
-            <div id="boxNomorSurat">
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Surat Cuti (Opsional / Final)</label>
-                <input type="text" name="nomor_surat" placeholder="Contoh: 850/124/BKD/2026"
-                    class="w-full rounded-lg border-slate-300 text-sm">
-            </div>
-
-            <div id="boxSuratTte">
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Unggah Surat Cuti TTE (PDF)</label>
-                <input type="file" name="file_surat_tte" accept=".pdf" class="w-full text-xs text-slate-500">
-            </div>
-
-            <div id="boxCatatanTolak" class="hidden">
-                <label class="block text-xs font-semibold text-rose-700 mb-1">Catatan Penolakan (Wajib diisi jika ditolak)</label>
-                <textarea name="catatan_penolakan" rows="2" class="w-full rounded-lg border-rose-300 text-sm"></textarea>
-            </div>
-
-            <div class="flex justify-end gap-2 pt-2">
-                <button type="button" onclick="closeModalApproval()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">
-                    Batal
-                </button>
-                <button type="submit" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg">
-                    Simpan Keputusan
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
 <script>
     function switchTab(tabId) {
         document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
@@ -309,23 +275,6 @@
         const activeBtn = document.getElementById('btn-' + tabId);
         activeBtn.classList.add('border-blue-600', 'text-blue-600', 'font-semibold');
         activeBtn.classList.remove('border-transparent', 'text-slate-500', 'font-medium');
-    }
-
-    function openModalApproval(id, namaPegawai, currentStatus) {
-        document.getElementById('modalPegawaiNama').innerText = 'Pegawai: ' + namaPegawai + ' (Status saat ini: ' + currentStatus.replace('_', ' ') + ')';
-        document.getElementById('formApproval').action = '/cuti-presensi/approval/' + id;
-        document.getElementById('modalApproval').classList.remove('hidden');
-    }
-
-    function closeModalApproval() {
-        document.getElementById('modalApproval').classList.add('hidden');
-    }
-
-    function toggleAlasanTolak() {
-        const val = document.getElementById('selectStatusApproval').value;
-        document.getElementById('boxCatatanTolak').classList.toggle('hidden', val !== 'Ditolak');
-        document.getElementById('boxNomorSurat').classList.toggle('hidden', val === 'Ditolak');
-        document.getElementById('boxSuratTte').classList.toggle('hidden', val === 'Ditolak');
     }
 </script>
 @endsection

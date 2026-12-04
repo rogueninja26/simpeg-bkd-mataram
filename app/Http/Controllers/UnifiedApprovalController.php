@@ -4,9 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\ApprovalDokumen;
 use App\Models\ApprovalStep;
+use App\Models\PengajuanCutiIzin;
+use App\Models\RekapPenghasilanBulanan;
+use App\Services\CutiPresensiService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class UnifiedApprovalController extends Controller
 {
@@ -16,20 +21,17 @@ class UnifiedApprovalController extends Controller
         $userPegawaiId = $user->pegawai_id ?? null;
         $userRole = $user->role->nama_role ?? '';
 
-        // Antrean dokumen yang sedang menunggu giliran paraf/TTD user login
         $inboxQuery = ApprovalDokumen::with(['pemohon', 'steps.approver'])
             ->whereIn('status', ['MENUNGGU', 'DIPROSES'])
             ->when($request->modul, fn($q) => $q->where('modul', $request->modul))
             ->latest();
 
-        // SuperAdmin & Pimpinan bisa memantau semua antrean aktif, pejabat biasa hanya miliknya
         if (!in_array($userRole, ['SuperAdmin', 'Pimpinan'])) {
             $inboxQuery->where('current_approver_pegawai_id', $userPegawaiId ?: 0);
         }
 
         $inbox = $inboxQuery->paginate(15)->withQueryString();
 
-        // Riwayat dokumen yang sudah selesai diproses / ditolak
         $riwayat = ApprovalDokumen::with(['pemohon', 'finalSigner', 'steps.approver'])
             ->whereIn('status', ['DISETUJUI', 'DITOLAK'])
             ->when(!in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']), function ($q) use ($userPegawaiId) {
@@ -96,6 +98,38 @@ class UnifiedApprovalController extends Controller
                     'current_step_order'          => $nextStep->step_order,
                     'current_approver_pegawai_id' => $nextStep->approver_pegawai_id,
                 ]);
+
+                if ($dokumen->modul === 'MODEL_DK' && Schema::hasTable('pengajuan_model_dk')) {
+                    DB::table('pengajuan_model_dk')
+                        ->where('id', $dokumen->referensi_id)
+                        ->update([
+                            'status_approval'  => 'Diparaf_Eselon_4',
+                            'paraf_eselon4_id' => $activeStep->approver_pegawai_id,
+                            'paraf_eselon4_at' => $now,
+                            'catatan_eselon4'  => $request->catatan,
+                        ]);
+                }
+
+                if ($dokumen->modul === 'CUTI' && Schema::hasTable('pengajuan_cuti_izin')) {
+                    DB::table('pengajuan_cuti_izin')
+                        ->where('id', $dokumen->referensi_id)
+                        ->update([
+                            'status_approval' => 'Disetujui_Atasan',
+                            'atasan_id'       => $activeStep->approver_pegawai_id,
+                        ]);
+                }
+
+                if (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR']) && Schema::hasTable($dokumen->referensi_tabel)) {
+                    $updateSppd = [];
+                    if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
+                        $updateSppd['status_approval'] = 'Diparaf';
+                    } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
+                        $updateSppd['status'] = 'Diparaf';
+                    }
+                    if (!empty($updateSppd)) {
+                        DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updateSppd);
+                    }
+                }
             } else {
                 $allApprovedHashes = ApprovalStep::where('approval_dokumen_id', $dokumen->id)
                     ->where('status', 'APPROVED')
@@ -112,10 +146,53 @@ class UnifiedApprovalController extends Controller
                     'final_signed_at'             => $now,
                 ]);
 
-                if (DB::getSchemaBuilder()->hasTable($dokumen->referensi_tabel)) {
-                    DB::table($dokumen->referensi_tabel)
-                        ->where('id', $dokumen->referensi_id)
-                        ->update(['status' => 'Disetujui_Eselon_3']);
+                if ($dokumen->modul === 'REKAP_TPP' && Schema::hasTable('rekap_penghasilan_bulanan')) {
+                    $tglDok = Carbon::parse($dokumen->tanggal_dokumen);
+                    RekapPenghasilanBulanan::where('bulan', $tglDok->month)
+                        ->where('tahun', $tglDok->year)
+                        ->where('status_pencairan', 'Diverifikasi_Kepegawaian')
+                        ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $dokumen->referensi_id))
+                        ->update([
+                            'status_pencairan' => 'Siap_Bayar_Bendahara',
+                        ]);
+                } elseif (Schema::hasTable($dokumen->referensi_tabel)) {
+                    if ($dokumen->modul === 'MODEL_DK') {
+                        $dk = DB::table('pengajuan_model_dk')->where('id', $dokumen->referensi_id)->first();
+                        DB::table('pengajuan_model_dk')
+                            ->where('id', $dokumen->referensi_id)
+                            ->update([
+                                'status_approval'    => 'Disetujui_Eselon_3',
+                                'approve_eselon3_id' => $activeStep->approver_pegawai_id,
+                                'approve_eselon3_at' => $now,
+                                'catatan_eselon3'    => $request->catatan,
+                                'nomor_dokumen'      => $dk->nomor_dokumen ?? ('800/' . str_pad($dokumen->referensi_id, 4, '0', STR_PAD_LEFT) . '/BKD/' . ($dk->tahun_berlaku ?? date('Y'))),
+                            ]);
+                    } elseif ($dokumen->modul === 'CUTI') {
+                        $cutiModel = PengajuanCutiIzin::find($dokumen->referensi_id);
+                        if ($cutiModel) {
+                            $cutiModel->update([
+                                'status_approval' => 'Disetujui_Kaban',
+                                'nomor_surat'     => $cutiModel->nomor_surat ?? ('850/' . str_pad($cutiModel->id, 4, '0', STR_PAD_LEFT) . '/BKD/' . date('Y')),
+                            ]);
+                            app(CutiPresensiService::class)->sinkronisasiKeRekapBulanan($cutiModel);
+                        }
+                    } elseif (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR'])) {
+                        $updateSppd = [];
+                        if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
+                            $updateSppd['status_approval'] = 'Disetujui';
+                        } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
+                            $updateSppd['status'] = 'Disetujui';
+                        }
+                        if (!empty($updateSppd)) {
+                            DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updateSppd);
+                        }
+                    } else {
+                        if (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
+                            DB::table($dokumen->referensi_tabel)
+                                ->where('id', $dokumen->referensi_id)
+                                ->update(['status' => 'Disetujui']);
+                        }
+                    }
                 }
             }
         });
@@ -143,6 +220,10 @@ class UnifiedApprovalController extends Controller
             ->where('status', 'ACTIVE')
             ->firstOrFail();
 
+        if ($activeStep->approver_pegawai_id !== ($user->pegawai_id ?? null)) {
+            abort(403, 'Anda bukan pejabat yang berwenang pada tahap persetujuan saat ini.');
+        }
+
         DB::transaction(function () use ($dokumen, $activeStep, $request) {
             $activeStep->update([
                 'status'     => 'REJECTED',
@@ -157,10 +238,28 @@ class UnifiedApprovalController extends Controller
                 'catatan_penolakan'           => $request->catatan_penolakan,
             ]);
 
-            if (DB::getSchemaBuilder()->hasTable($dokumen->referensi_tabel)) {
-                DB::table($dokumen->referensi_tabel)
-                    ->where('id', $dokumen->referensi_id)
-                    ->update(['status' => 'Ditolak']);
+            if ($dokumen->modul === 'REKAP_TPP' && Schema::hasTable('rekap_penghasilan_bulanan')) {
+                $tglDok = Carbon::parse($dokumen->tanggal_dokumen);
+                RekapPenghasilanBulanan::where('bulan', $tglDok->month)
+                    ->where('tahun', $tglDok->year)
+                    ->where('status_pencairan', 'Diverifikasi_Kepegawaian')
+                    ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $dokumen->referensi_id))
+                    ->update([
+                        'status_pencairan' => 'Draft',
+                    ]);
+            } elseif (Schema::hasTable($dokumen->referensi_tabel)) {
+                $updates = [];
+                if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
+                    $updates['status_approval'] = 'Ditolak';
+                } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
+                    $updates['status'] = 'Ditolak';
+                }
+                if (Schema::hasColumn($dokumen->referensi_tabel, 'catatan_penolakan')) {
+                    $updates['catatan_penolakan'] = $request->catatan_penolakan;
+                }
+                if (!empty($updates)) {
+                    DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updates);
+                }
             }
         });
 

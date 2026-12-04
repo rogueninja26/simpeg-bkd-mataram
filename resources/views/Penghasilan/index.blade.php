@@ -41,7 +41,7 @@
             </form>
             @endif
 
-            <a href="{{ route('penghasilan.cetak-nominatif', ['bulan' => $bulan, 'tahun' => $tahun, 'jenis_pembayaran' => $jenis]) }}"
+            <a href="{{ route('penghasilan.cetak-nominatif', ['bulan' => $bulan, 'tahun' => $tahun, 'jenis_pembayaran' => $jenis, 'unit_kerja_id' => $unitId]) }}"
                target="_blank"
                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-medium text-sm hover:bg-slate-50 transition">
                 <span class="material-symbols-outlined text-lg">print</span>
@@ -157,6 +157,41 @@
             </form>
             @endif
         </div>
+    </div>
+    @endif
+
+    {{-- Pengajuan Approval Rekap TPP per Bidang ke Pusat Approval --}}
+    @if(in_array($roleUser, ['SuperAdmin', 'Operator_Kepegawaian']))
+    <div class="bg-surface-container-lowest border border-slate-200/80 rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="flex items-start gap-3">
+            <span class="material-symbols-outlined text-indigo-700 bg-indigo-50 p-2 rounded-xl">approval_delegation</span>
+            <div>
+                <h3 class="text-sm font-bold text-slate-900">Pengajuan Approval Rekap TPP per Bidang (Pusat Approval)</h3>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    Pastikan seluruh pegawai pada bidang terkait sudah berstatus <strong>Diverifikasi Kepegawaian</strong> sebelum diajukan ke Kasubag, Kepala Bidang, &amp; Sekretaris/Kepala Badan.
+                </p>
+            </div>
+        </div>
+        <form action="{{ route('penghasilan.ajukan-approval-bidang') }}" method="POST" class="flex flex-wrap items-center gap-2">
+            @csrf
+            <input type="hidden" name="bulan" value="{{ $bulan }}">
+            <input type="hidden" name="tahun" value="{{ $tahun }}">
+            <select name="unit_kerja_id" required class="rounded-xl border-slate-300 text-xs py-2 px-3 bg-white focus:ring-indigo-600 focus:border-indigo-600">
+                <option value="">-- Pilih Bidang / Unit Kerja --</option>
+                @foreach($unitKerjaList as $unit)
+                    @php $tiketUnit = $approvalPerBidang[$unit->id] ?? null; @endphp
+                    <option value="{{ $unit->id }}" {{ (string)$unitId === (string)$unit->id ? 'selected' : '' }}>
+                        {{ $unit->nama_unit }} {{ $tiketUnit ? "[Tiket: {$tiketUnit->status}]" : '' }}
+                    </option>
+                @endforeach
+            </select>
+            <button type="submit"
+                    onclick="return confirm('Ajukan Rekap TPP bidang terpilih ke Pusat Approval?')"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition">
+                <span class="material-symbols-outlined text-base">send</span>
+                <span>Ajukan Approval Bidang</span>
+            </button>
+        </form>
     </div>
     @endif
 

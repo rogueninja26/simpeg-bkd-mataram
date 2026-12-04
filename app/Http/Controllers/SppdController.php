@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreSppdRequest;
 use App\Models\Pegawai;
 use App\Models\SuratTugasSppd;
+use App\Services\ApprovalRoutingService;
 use App\Services\SppdService;
 use Illuminate\Http\Request;
 
@@ -21,7 +22,11 @@ class SppdController extends Controller
     {
         $user = auth()->user();
 
-        $query = SuratTugasSppd::with(['peserta.pegawai.jabatanAktif', 'peserta.pegawai.unitKerjaAktif'])
+        $query = SuratTugasSppd::with([
+            'peserta.pegawai.jabatanAktif',
+            'peserta.pegawai.unitKerjaAktif',
+            'approvalDokumen.finalSigner',
+        ])
             ->accessibleBy($user)
             ->orderByDesc('tgl_berangkat')
             ->orderByDesc('id');
@@ -54,7 +59,6 @@ class SppdController extends Controller
 
         $sppdList = $query->paginate(12)->withQueryString();
 
-        // Ringkasan KPI cepat (berbasis akses RBAC)
         $baseStats = SuratTugasSppd::accessibleBy($user);
         $stats = [
             'total'       => (clone $baseStats)->count(),
@@ -81,7 +85,7 @@ class SppdController extends Controller
         return view('sppd.create', compact('pegawaiList'));
     }
 
-    public function store(StoreSppdRequest $request)
+    public function store(StoreSppdRequest $request, ApprovalRoutingService $routingService)
     {
         $sppd = $this->sppdService->createSppd(
             $request->validated(),
@@ -91,15 +95,41 @@ class SppdController extends Controller
             $request->ip()
         );
 
+        $sppd->load('peserta.pegawai');
+
+        // Tentukan pemohon utama dari peserta pertama (atau pegawai login operator jika kosong)
+        $pesertaUtama = optional($sppd->peserta->first())->pegawai;
+        $pemohonId = $pesertaUtama->id ?? (auth()->user()->pegawai_id ?? Pegawai::value('id'));
+
+        $isLuarDaerah = ($sppd->kategori_tujuan === SuratTugasSppd::KATEGORI_LUAR_DAERAH);
+        $modulApproval = $isLuarDaerah ? 'SPPD_LUAR' : 'SPPD_DALAM';
+        $labelKategori = $isLuarDaerah ? 'SPPD Luar Daerah' : 'SPPD Dalam Daerah';
+        $jumlahPeserta = $sppd->peserta->count();
+        $namaUtama = $pesertaUtama->nama_lengkap ?? 'Tim BKD';
+
+        $tiket = $routingService->initiateApproval([
+            'modul'              => $modulApproval,
+            'referensi_tabel'    => $sppd->getTable(),
+            'referensi_id'       => $sppd->id,
+            'judul_dokumen'      => "{$labelKategori} ke {$sppd->lokasi_tujuan} ({$sppd->nomor_st}) - {$namaUtama}" . ($jumlahPeserta > 1 ? " dkk ({$jumlahPeserta} Org)" : ''),
+            'pemohon_pegawai_id' => $pemohonId,
+            'tanggal_dokumen'    => $sppd->tgl_berangkat,
+        ]);
+
         return redirect()
             ->route('sppd.show', $sppd->id)
-            ->with('success', 'Surat Tugas & SPPD berhasil diterbitkan dan disinkronkan ke rekap presensi.');
+            ->with('success', "Surat Tugas & SPPD berhasil disimpan dan diajukan ke Pusat Approval (Tiket: {$tiket->nomor_tiket}).");
     }
 
     public function show(SuratTugasSppd $sppd)
     {
         $this->authorizeView($sppd);
-        $sppd->load(['peserta.pegawai.jabatanAktif', 'peserta.pegawai.unitKerjaAktif']);
+        $sppd->load([
+            'peserta.pegawai.jabatanAktif',
+            'peserta.pegawai.unitKerjaAktif',
+            'approvalDokumen.finalSigner',
+            'approvalDokumen.steps.approver',
+        ]);
 
         return view('sppd.show', compact('sppd'));
     }
@@ -147,7 +177,11 @@ class SppdController extends Controller
     public function cetakSpt(SuratTugasSppd $sppd)
     {
         $this->authorizeView($sppd);
-        $sppd->load(['peserta.pegawai.jabatanAktif', 'peserta.pegawai.unitKerjaAktif']);
+        $sppd->load([
+            'peserta.pegawai.jabatanAktif',
+            'peserta.pegawai.unitKerjaAktif',
+            'approvalDokumen.finalSigner',
+        ]);
 
         return view('sppd.cetak-spt', compact('sppd'));
     }

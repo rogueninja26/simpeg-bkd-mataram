@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ApprovalDokumen;
 use App\Models\Pegawai;
 use App\Models\PengajuanCutiIzin;
 use App\Models\RekapPresensiBulanan;
+use App\Services\ApprovalRoutingService;
 use App\Services\CutiPresensiService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -32,12 +34,15 @@ class CutiPresensiController extends Controller
         $bulan = (int) $request->get('bulan', date('n'));
         $tahun = (int) $request->get('tahun', date('Y'));
 
-        // Query Pengajuan Cuti/Izin
-        $queryCuti = PengajuanCutiIzin::with(['pegawai.unitKerja', 'pegawai.jabatan', 'atasan'])
-            ->orderByDesc('id');
+        // Query Pengajuan Cuti/Izin beserta tiket approval terpusat
+        $queryCuti = PengajuanCutiIzin::with([
+            'pegawai.unitKerja',
+            'pegawai.jabatan',
+            'atasan',
+            'approvalDokumen.finalSigner',
+        ])->orderByDesc('id');
 
-        // Jika role Pegawai biasa, hanya tampilkan pengajuan miliknya
-        if (!in_array($roleName, ['Superadmin', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
             $queryCuti->where('pegawai_id', $pegawaiLogin->id ?? 0);
         }
 
@@ -48,7 +53,7 @@ class CutiPresensiController extends Controller
             ->where('bulan', $bulan)
             ->where('tahun', $tahun);
 
-        if (!in_array($roleName, ['Superadmin', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
             $queryPresensi->where('pegawai_id', $pegawaiLogin->id ?? 0);
         }
 
@@ -74,9 +79,34 @@ class CutiPresensiController extends Controller
     }
 
     /**
-     * Simpan Pengajuan Cuti / Izin Mandiri oleh Pegawai
+     * Halaman Cetak Surat Cuti / Izin (Format Legal Portrait + QR Code TTE)
      */
-    public function store(Request $request)
+    public function cetak(int $id)
+    {
+        $user = Auth::user();
+        $pegawaiLogin = Pegawai::where('user_id', $user->id)->first();
+        $roleName = $user->role->nama_role ?? 'Pegawai';
+
+        $cuti = PengajuanCutiIzin::with([
+            'pegawai.unitKerjaAktif',
+            'pegawai.jabatanAktif',
+            'pegawai.riwayatPangkat' => fn($q) => $q->where('is_aktif', true)->with('golongan'),
+            'atasan.jabatanAktif',
+            'approvalDokumen.finalSigner',
+            'approvalDokumen.steps.approver.jabatanAktif',
+        ])->findOrFail($id);
+
+        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+            abort_unless(($pegawaiLogin->id ?? 0) === $cuti->pegawai_id, 403);
+        }
+
+        return view('cuti_presensi.cetak', compact('cuti'));
+    }
+
+    /**
+     * Simpan Pengajuan Cuti / Izin Mandiri oleh Pegawai dan kirim ke Pusat Approval
+     */
+    public function store(Request $request, ApprovalRoutingService $routingService)
     {
         $user = Auth::user();
         $pegawai = Pegawai::where('user_id', $user->id)->firstOrFail();
@@ -98,7 +128,6 @@ class CutiPresensiController extends Controller
             'lampiran_bukti'     => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:2048',
         ]);
 
-        // Validasi khusus status_kepegawaian sesuai ENUM database
         if (in_array($pegawai->status_kepegawaian, ['KONTRAK', 'PPPK_PARUH']) && $validated['jenis_cuti_izin'] !== 'Izin_Kontrak') {
             return back()->withErrors(['jenis_cuti_izin' => 'Pegawai Kontrak / PPPK Paruh Waktu hanya dapat memilih jenis Izin Kontrak.'])->withInput();
         }
@@ -113,7 +142,9 @@ class CutiPresensiController extends Controller
             $lampiranPath = $request->file('lampiran_bukti')->store('dokumen_cuti/lampiran', 'public');
         }
 
-        DB::transaction(function () use ($pegawai, $validated, $jumlahHari, $lampiranPath, $user, $request) {
+        $tiketCreated = null;
+
+        DB::transaction(function () use ($pegawai, $validated, $jumlahHari, $lampiranPath, $user, $request, $routingService, &$tiketCreated) {
             $cuti = PengajuanCutiIzin::create([
                 'pegawai_id'          => $pegawai->id,
                 'atasan_id'           => $validated['atasan_id'] ?? null,
@@ -125,6 +156,18 @@ class CutiPresensiController extends Controller
                 'alamat_selama_cuti'  => $validated['alamat_selama_cuti'] ?? null,
                 'lampiran_bukti_path' => $lampiranPath,
                 'status_approval'     => 'Diajukan',
+            ]);
+
+            $jenisLabel = str_replace('_', ' ', $validated['jenis_cuti_izin']);
+            $nipPegawai = $pegawai->nomor_induk ?? $pegawai->nip ?? '-';
+
+            $tiketCreated = $routingService->initiateApproval([
+                'modul'              => 'CUTI',
+                'referensi_tabel'    => 'pengajuan_cuti_izin',
+                'referensi_id'       => $cuti->id,
+                'judul_dokumen'      => "{$jenisLabel} ({$jumlahHari} Hari Kerja) - {$pegawai->nama_lengkap} (NIP. {$nipPegawai})",
+                'pemohon_pegawai_id' => $pegawai->id,
+                'tanggal_dokumen'    => $validated['tgl_mulai'],
             ]);
 
             $this->service->catatAuditLog(
@@ -139,65 +182,16 @@ class CutiPresensiController extends Controller
         });
 
         return redirect()->route('cuti-presensi.index')
-            ->with('success', 'Pengajuan cuti/izin berhasil dikirim dan menunggu persetujuan.');
+            ->with('success', "Pengajuan cuti/izin berhasil diteruskan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket}).");
     }
 
     /**
-     * Proses Approval / Penolakan oleh Atasan, Operator Kepegawaian, atau Kaban
+     * Redirect approval lama ke Pusat Approval Terpadu
      */
     public function prosesApproval(Request $request, int $id)
     {
-        $user = Auth::user();
-        $cuti = PengajuanCutiIzin::findOrFail($id);
-
-        $validated = $request->validate([
-            'status_approval'   => ['required', Rule::in([
-                'Disetujui_Atasan',
-                'Disetujui_Kaban',
-                'Ditolak',
-            ])],
-            'catatan_penolakan' => 'required_if:status_approval,Ditolak|nullable|string|max:500',
-            'nomor_surat'       => 'nullable|string|max:100',
-            'file_surat_tte'    => 'nullable|file|mimes:pdf|max:3072',
-        ]);
-
-        // Cegah pemrosesan ulang jika sudah final
-        if (in_array($cuti->status_approval, ['Disetujui_Kaban', 'Ditolak'])) {
-            return back()->with('error', 'Pengajuan ini sudah berstatus final (' . $cuti->status_approval . ').');
-        }
-
-        DB::transaction(function () use ($cuti, $validated, $request, $user) {
-            $dataLama = $cuti->toArray();
-
-            if ($request->hasFile('file_surat_tte')) {
-                $cuti->file_surat_tte_path = $request->file('file_surat_tte')->store('dokumen_cuti/surat_tte', 'public');
-            }
-
-            $cuti->status_approval   = $validated['status_approval'];
-            $cuti->catatan_penolakan = $validated['status_approval'] === 'Ditolak' ? $validated['catatan_penolakan'] : null;
-            if (!empty($validated['nomor_surat'])) {
-                $cuti->nomor_surat = $validated['nomor_surat'];
-            }
-            $cuti->save();
-
-            // Jika disetujui final (Disetujui_Kaban), otomatis update rekap_presensi_bulanan
-            if ($cuti->status_approval === 'Disetujui_Kaban') {
-                $this->service->sinkronisasiKeRekapBulanan($cuti);
-            }
-
-            $this->service->catatAuditLog(
-                $user->id,
-                'APPROVAL_CUTI_' . strtoupper($cuti->status_approval),
-                'pengajuan_cuti_izin',
-                $cuti->id,
-                $dataLama,
-                $cuti->toArray(),
-                $request->ip()
-            );
-        });
-
-        return redirect()->route('cuti-presensi.index')
-            ->with('success', 'Status pengajuan berhasil diperbarui menjadi ' . str_replace('_', ' ', $validated['status_approval']) . '.');
+        return redirect()->route('approval.index', ['modul' => 'CUTI'])
+            ->with('success', 'Proses paraf dan tanda tangan pengajuan cuti kini terpusat di menu Pusat Approval.');
     }
 
     /**
@@ -216,7 +210,6 @@ class CutiPresensiController extends Controller
             'tanpa_keterangan'      => 'nullable|integer|min:0|max:31',
         ]);
 
-        // Hitung otomatis cuti yang sudah berstatus Disetujui_Kaban di bulan & tahun terkait
         $cutiApproved = PengajuanCutiIzin::where('pegawai_id', $validated['pegawai_id'])
             ->where('status_approval', 'Disetujui_Kaban')
             ->whereYear('tgl_mulai', $validated['tahun'])

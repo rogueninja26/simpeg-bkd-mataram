@@ -41,6 +41,13 @@ class PengajuanCutiIzin extends Model
         return $this->belongsTo(Pegawai::class, 'atasan_id');
     }
 
+    public function approvalDokumen()
+    {
+        return $this->hasOne(ApprovalDokumen::class, 'referensi_id')
+            ->where('modul', 'CUTI')
+            ->latest();
+    }
+
     // Helper label untuk UI Tailwind
     public function getLabelJenisAttribute()
     {
