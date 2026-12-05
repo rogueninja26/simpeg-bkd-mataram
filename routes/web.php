@@ -21,6 +21,8 @@ use App\Http\Controllers\Referensi\MasterOrganisasiController;
 use App\Http\Controllers\ModelDkController;
 use App\Http\Controllers\KonfigurasiApprovalController;
 use App\Http\Controllers\UnifiedApprovalController;
+use App\Http\Controllers\TugasBelajarController;
+use App\Http\Controllers\PelatihanJpController;
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -81,7 +83,6 @@ Route::middleware('auth')->group(function () {
     // Modul Pengelolaan Data Induk & e-File (Akses Multi-Role selain Pegawai biasa)
     Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
         Route::get('/data-pegawai', [PegawaiController::class, 'index'])->name('pegawai.index');
-        // Arsip / Non-aktifkan pegawai (Soft Delete)
         Route::delete('/data-pegawai/{id}/archive', [PegawaiController::class, 'archive'])->name('pegawai.archive');
     });
 
@@ -99,7 +100,6 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
         Route::post('/data-pegawai', [PegawaiController::class, 'store'])->name('pegawai.store');
         Route::put('/data-pegawai/{id}', [PegawaiController::class, 'update'])->name('pegawai.update');
-        // Manajemen Dokumen e-File
         Route::post('/data-pegawai/{pegawai_id}/efile', [PegawaiController::class, 'uploadEfile'])->name('pegawai.efile.upload');
         Route::patch('/data-pegawai/efile/{id}/verifikasi', [PegawaiController::class, 'verifikasiEfile'])->name('pegawai.efile.verifikasi');
     });
@@ -122,6 +122,10 @@ Route::middleware('auth')->group(function () {
             Route::post('/kenaikan-pangkat', [KenaikanPangkatController::class, 'store'])->name('kp.store');
             Route::put('/kenaikan-pangkat/{id}', [KenaikanPangkatController::class, 'update'])->name('kp.update');
             Route::delete('/kenaikan-pangkat/{id}', [KenaikanPangkatController::class, 'destroy'])->name('kp.destroy');
+
+            Route::post('/kenaikan-pangkat/{id}/pak', [KenaikanPangkatController::class, 'storePak'])->name('kp.pak.store');
+            Route::delete('/kenaikan-pangkat/pak/{pakId}', [KenaikanPangkatController::class, 'destroyPak'])->name('kp.pak.destroy');
+            Route::patch('/kenaikan-pangkat/{id}/kesiapan-jenjang', [KenaikanPangkatController::class, 'updateKesiapanJenjang'])->name('kp.kesiapan.update');
         });
     });
 
@@ -201,7 +205,6 @@ Route::middleware('auth')->group(function () {
         ->prefix('referensi')
         ->name('referensi.')
         ->group(function () {
-            // 8.1 Master Jabatan
             Route::prefix('jabatan')->name('jabatan.')->group(function () {
                 Route::get('/{jenis}', [MasterJabatanController::class, 'index'])
                     ->where('jenis', 'struktural|fungsional|pelaksana|non-asn')
@@ -217,7 +220,6 @@ Route::middleware('auth')->group(function () {
                     ->name('destroy');
             });
 
-            // 8.2 Master TPP
             Route::prefix('tpp')->name('tpp.')->group(function () {
                 Route::get('/pagu-kelas', [MasterTppController::class, 'indexKelas'])->name('kelas.index');
                 Route::post('/pagu-kelas', [MasterTppController::class, 'storeKelas'])->name('kelas.store');
@@ -236,7 +238,6 @@ Route::middleware('auth')->group(function () {
                 Route::delete('/potongan/{id}', [MasterTppController::class, 'destroyPotongan'])->name('potongan.destroy');
             });
 
-            // 8.3 Master Organisasi
             Route::prefix('organisasi')->name('organisasi.')->group(function () {
                 Route::get('/unit-kerja', [MasterOrganisasiController::class, 'indexUnitKerja'])->name('unit-kerja.index');
                 Route::post('/unit-kerja', [MasterOrganisasiController::class, 'storeUnitKerja'])->name('unit-kerja.store');
@@ -257,11 +258,9 @@ Route::middleware('auth')->group(function () {
 
     // 9. Modul Daftar Keluarga (Model DK)
     Route::prefix('model-dk')->name('model-dk.')->group(function () {
-        // Semua role (SuperAdmin, Operator_Kepegawaian, Pegawai, dan Pimpinan) dapat melihat & auto-pull data
         Route::get('/', [ModelDkController::class, 'index'])->name('index');
         Route::get('/auto-pull/{pegawaiId}', [ModelDkController::class, 'autoPull'])->name('auto-pull');
 
-        // Hanya SuperAdmin, Operator_Kepegawaian, dan Pegawai yang dapat menambah, edit, paraf/approve, & hapus
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pegawai')->group(function () {
             Route::post('/', [ModelDkController::class, 'store'])->name('store');
             Route::put('/{id}', [ModelDkController::class, 'update'])->name('update');
@@ -301,5 +300,27 @@ Route::middleware('auth')->group(function () {
             Route::patch('/{hariLibur}/toggle', [HariLiburController::class, 'toggleAktif'])->name('toggle');
             Route::delete('/{hariLibur}', [HariLiburController::class, 'destroy'])->name('destroy');
         });
+
+    // 13. Modul Pengembangan Kompetensi: Tugas Belajar, Pencantuman Gelar & Pelatihan 20 JP
+    Route::prefix('pengembangan-kompetensi')->name('pengembangan.')->group(function () {
+        // 13.1 Tugas Belajar & Pencantuman Gelar
+        Route::get('/tugas-belajar', [TugasBelajarController::class, 'index'])->name('tubel.index');
+        Route::get('/tugas-belajar/cek-kelayakan/{pegawaiId}', [TugasBelajarController::class, 'cekKelayakan'])->name('tubel.cek_kelayakan');
+        Route::post('/tugas-belajar', [TugasBelajarController::class, 'store'])->name('tubel.store');
+
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
+            Route::patch('/tugas-belajar/{id}/terbitkan-sk', [TugasBelajarController::class, 'terbitkanSk'])->name('tubel.terbitkan_sk');
+            Route::patch('/tugas-belajar/{id}/pencantuman-gelar', [TugasBelajarController::class, 'pencantumanGelar'])->name('tubel.pencantuman_gelar');
+        });
+
+        // 13.2 Rekapitulasi Pelatihan & Logbook 20 JP ASN (IP ASN)
+        Route::get('/pelatihan-jp', [PelatihanJpController::class, 'index'])->name('jp.index');
+        Route::post('/pelatihan-jp', [PelatihanJpController::class, 'store'])->name('jp.store');
+        Route::delete('/pelatihan-jp/{id}', [PelatihanJpController::class, 'destroy'])->name('jp.destroy');
+
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
+            Route::patch('/pelatihan-jp/{id}/verifikasi', [PelatihanJpController::class, 'verifikasi'])->name('jp.verifikasi');
+        });
+    });
 
 });

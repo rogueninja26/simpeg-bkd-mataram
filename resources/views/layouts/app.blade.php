@@ -47,6 +47,7 @@
             'items'   => collect(),
         ];
         $isMonitoringRoute = request()->routeIs('monitoring.*');
+        $isPengembanganRoute = request()->routeIs('pengembangan.*');
         $isJabatanRoute = request()->routeIs('referensi.jabatan.*');
         $isTppRoute = request()->routeIs('referensi.tpp.*');
         $isOrganisasiRoute = request()->routeIs('referensi.organisasi.*');
@@ -177,7 +178,7 @@
                     </a>
                 @endif
 
-                {{-- 4. MENU OPERASIONAL HARIAN (Semua Peran) --}}
+                {{-- 4. MENU OPERASIONAL HARIAN & PENGEMBANGAN KOMPETENSI (Semua Peran) --}}
                 <a href="{{ route('cuti-presensi.index') }}"
                    class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('cuti-presensi.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                     <span class="material-symbols-outlined text-[20px]">date_range</span>
@@ -195,6 +196,30 @@
                     <span class="material-symbols-outlined text-[20px]">family_restroom</span>
                     <span class="truncate">Daftar Keluarga (Model DK)</span>
                 </a>
+
+                {{-- Dropdown / Sub-menu Pengembangan Kompetensi (Tugas Belajar & Logbook 20 JP IP ASN) --}}
+                <div class="flex flex-col gap-1">
+                    <button type="button" onclick="togglePengembanganMenu()"
+                            class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isPengembanganRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <div class="flex items-center gap-space-sm min-w-0">
+                            <span class="material-symbols-outlined text-[20px]">school</span>
+                            <span class="truncate">Kompetensi & IP ASN</span>
+                        </div>
+                        <span id="pengembangan-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 shrink-0 {{ $isPengembanganRoute ? 'rotate-180' : '' }}">expand_more</span>
+                    </button>
+
+                    <div id="pengembangan-submenu" class="{{ $isPengembanganRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
+                        <a href="{{ route('pengembangan.tubel.index') }}"
+                           class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('pengembangan.tubel.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="truncate">• Tugas Belajar & PG</span>
+                        </a>
+
+                        <a href="{{ route('pengembangan.jp.index') }}"
+                           class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('pengembangan.jp.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="truncate">• Pelatihan & 20 JP</span>
+                        </a>
+                    </div>
+                </div>
 
                 {{-- MENU PUSAT APPROVAL TERPADU (Tampil untuk Pejabat / Atasan yang Memiliki Bawahan) --}}
                 @if(!empty($canAccessApproval) && $canAccessApproval)
@@ -553,6 +578,16 @@
         function toggleMonitoringMenu() {
             const submenu = document.getElementById('monitoring-submenu');
             const chevron = document.getElementById('monitoring-chevron');
+            if (submenu && chevron) {
+                submenu.classList.toggle('hidden');
+                submenu.classList.toggle('flex');
+                chevron.classList.toggle('rotate-180');
+            }
+        }
+
+        function togglePengembanganMenu() {
+            const submenu = document.getElementById('pengembangan-submenu');
+            const chevron = document.getElementById('pengembangan-chevron');
             if (submenu && chevron) {
                 submenu.classList.toggle('hidden');
                 submenu.classList.toggle('flex');
