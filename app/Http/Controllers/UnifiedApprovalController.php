@@ -176,6 +176,18 @@ class UnifiedApprovalController extends Controller
                             ]);
                             app(CutiPresensiService::class)->sinkronisasiKeRekapBulanan($cutiModel);
                         }
+                    } elseif ($dokumen->modul === 'TUGAS_BELAJAR') {
+                        $tubel = DB::table('riwayat_tugas_belajar')->where('id', $dokumen->referensi_id)->first();
+                        if ($tubel) {
+                            DB::table('riwayat_tugas_belajar')
+                                ->where('id', $dokumen->referensi_id)
+                                ->update([
+                                    'status_tubel'     => 'DISETUJUI',
+                                    'nomor_sk_tubel'   => $tubel->nomor_sk_tubel ?? ('800.1.4/' . str_pad($tubel->id, 4, '0', STR_PAD_LEFT) . '/BKD/' . date('Y')),
+                                    'tanggal_sk_tubel' => $tubel->tanggal_sk_tubel ?? $now->toDateString(),
+                                    'updated_at'       => $now,
+                                ]);
+                        }
                     } elseif (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR'])) {
                         $updateSppd = [];
                         if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
@@ -246,6 +258,16 @@ class UnifiedApprovalController extends Controller
                     ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $dokumen->referensi_id))
                     ->update([
                         'status_pencairan' => 'Draft',
+                    ]);
+            } elseif ($dokumen->modul === 'TUGAS_BELAJAR' && Schema::hasTable('riwayat_tugas_belajar')) {
+                $tubel = DB::table('riwayat_tugas_belajar')->where('id', $dokumen->referensi_id)->first();
+                $ketBaru = trim(($tubel->keterangan ?? '') . ' [Ditolak Approval: ' . $request->catatan_penolakan . ']');
+                DB::table('riwayat_tugas_belajar')
+                    ->where('id', $dokumen->referensi_id)
+                    ->update([
+                        'status_tubel' => 'DITOLAK',
+                        'keterangan'   => $ketBaru,
+                        'updated_at'   => now(),
                     ]);
             } elseif (Schema::hasTable($dokumen->referensi_tabel)) {
                 $updates = [];

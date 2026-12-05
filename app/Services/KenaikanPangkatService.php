@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Pegawai;
 use App\Models\RiwayatPangkat;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class KenaikanPangkatService
 {
@@ -13,6 +15,44 @@ class KenaikanPangkatService
     public function __construct(HariKerjaService $hariKerjaService)
     {
         $this->hariKerjaService = $hariKerjaService;
+    }
+
+    /**
+     * Cek apakah pegawai sedang menjalani Tugas Belajar aktif (SE MenPANRB 28/2021)
+     * untuk penandaan pada proyeksi Kenaikan Pangkat & PAK Fungsional.
+     */
+    public function getInfoTubelUntukKp(int $pegawaiId): ?array
+    {
+        if (!Schema::hasTable('riwayat_tugas_belajar')) {
+            return null;
+        }
+
+        $tubel = DB::table('riwayat_tugas_belajar')
+            ->where('pegawai_id', $pegawaiId)
+            ->whereIn('status_tubel', ['DISETUJUI', 'AKTIF_KULIAH', 'LULUS_MENUNGGU_PG'])
+            ->orderByDesc('tanggal_mulai')
+            ->first();
+
+        if (!$tubel) {
+            return null;
+        }
+
+        $isDibebaskan = ($tubel->jenis_tubel === 'DIBEBASKAN');
+        $estimasiSelesai = Carbon::parse($tubel->tanggal_selesai_rencana)->format('d/m/Y');
+
+        return [
+            'id'                => $tubel->id,
+            'jenis_tubel'       => $tubel->jenis_tubel,
+            'is_dibebaskan'     => $isDibebaskan,
+            'status_tubel'      => $tubel->status_tubel,
+            'jenjang'           => $tubel->jenjang_pendidikan,
+            'program_studi'     => $tubel->program_studi,
+            'is_linier'         => (bool) $tubel->is_linier_jabatan,
+            'estimasi_selesai'  => $estimasiSelesai,
+            'label_peringatan'  => $isDibebaskan
+                ? "Sedang Tugas Belajar Dibebaskan dari Jabatan ({$tubel->jenjang_pendidikan} {$tubel->program_studi} s.d. {$estimasiSelesai}) — potensi KP Penyesuaian Ijazah / Klaim 25% AK setelah Pertek PG BKN."
+                : "Sedang Tugas Belajar Tidak Dibebaskan ({$tubel->jenjang_pendidikan} {$tubel->program_studi} s.d. {$estimasiSelesai}).",
+        ];
     }
 
     /**
@@ -69,16 +109,17 @@ class KenaikanPangkatService
     }
 
     /**
-     * Persentase Konversi Predikat Kinerja SKP (PermenPANRB 1/2023)
+     * Persentase Konversi Predikat Kinerja SKP & Peningkatan Pendidikan (PermenPANRB 1/2023)
      */
     public function getPersentasePredikat(string $predikat): float
     {
         $rates = [
-            'SANGAT_BAIK'     => 150.00,
-            'BAIK'            => 100.00,
-            'BUTUH_PERBAIKAN' => 75.00,
-            'KURANG'          => 50.00,
-            'SANGAT_KURANG'   => 25.00,
+            'SANGAT_BAIK'            => 150.00,
+            'BAIK'                   => 100.00,
+            'BUTUH_PERBAIKAN'        => 75.00,
+            'KURANG'                 => 50.00,
+            'SANGAT_KURANG'          => 25.00,
+            'IJAZAH_LINIER_25_PERSEN'=> 25.00,
         ];
 
         return $rates[strtoupper($predikat)] ?? 100.00;
@@ -106,9 +147,9 @@ class KenaikanPangkatService
      */
     public function deteksiParameterPegawai(Pegawai $pegawai, ?string $kodeGolongan = null): array
     {
-        // Mendukung nama relasi jabatanAktif maupun jabatan pada model Pegawai
         $jabatan = $pegawai->jabatanAktif ?? $pegawai->jabatan ?? null;
         $isFungsional = $jabatan && $jabatan->jenis_jabatan === 'Fungsional';
+        $infoTubel = $this->getInfoTubelUntukKp($pegawai->id);
 
         if (!$isFungsional) {
             return [
@@ -118,6 +159,7 @@ class KenaikanPangkatService
                 'target_ak'           => null,
                 'perlu_naik_jenjang'  => false,
                 'jenjang_berikutnya'  => null,
+                'info_tubel'          => $infoTubel,
             ];
         }
 
@@ -131,6 +173,7 @@ class KenaikanPangkatService
             'target_ak'           => $aturan['target_ak'],
             'perlu_naik_jenjang'  => $aturan['naik_jenjang'],
             'jenjang_berikutnya'  => $aturan['jenjang_berikutnya'],
+            'info_tubel'          => $infoTubel,
         ];
     }
 
@@ -143,9 +186,12 @@ class KenaikanPangkatService
         ?float $targetAk = null,
         ?float $akTerkumpul = 0,
         ?float $koefisienTahunan = null,
-        ?Carbon $tanggalReferensi = null
+        ?Carbon $tanggalReferensi = null,
+        ?int $pegawaiId = null
     ): array {
         $tmt = $tmtPangkat instanceof Carbon ? $tmtPangkat->copy() : Carbon::parse($tmtPangkat);
+        $infoTubel = $pegawaiId ? $this->getInfoTubelUntukKp($pegawaiId) : null;
+        $suffixTubel = $infoTubel ? ' [' . $infoTubel['label_peringatan'] . ']' : '';
 
         // 1. Jalur Reguler / Struktural / Pelaksana: tetap +4 tahun + geser hari kerja aktif
         if ($jalurKp !== 'FUNGSIONAL') {
@@ -154,15 +200,14 @@ class KenaikanPangkatService
                 'tanggal_periode_bkn_murni' => $hasil['tanggal_dasar_plus_tahun'],
                 'proyeksi_kp_berikutnya'    => $hasil['tanggal_hari_kerja'],
                 'digeser'                   => $hasil['digeser'],
-                'keterangan'                => 'Proyeksi Reguler (+4 Tahun dari TMT Pangkat)',
+                'info_tubel'                => $infoTubel,
+                'keterangan'                => 'Proyeksi Reguler (+4 Tahun dari TMT Pangkat)' . $suffixTubel,
             ];
         }
 
         // 2. Jalur Jabatan Fungsional:
-        // Syarat minimal dalam pangkat terakhir = 2 tahun
         $minimalDuaTahun = $tmt->copy()->addYears(2);
 
-        // Gunakan akhir bulan dari tanggal referensi (misal akhir bulan PAK terakhir atau akhir bulan berjalan)
         $baseEndOfMonth = ($tanggalReferensi ?? now())->copy()->endOfMonth();
         if ($baseEndOfMonth->lt($tmt)) {
             $baseEndOfMonth = $tmt->copy()->endOfMonth();
@@ -173,10 +218,8 @@ class KenaikanPangkatService
         $sisaAk = max(0, $target - $terkumpul);
 
         if ($sisaAk <= 0) {
-            // AK sudah terpenuhi hingga akhir bulan referensi -> layak pada tanggal 1 bulan berikutnya (atau TMT + 2 tahun)
             $kandidatTanggal = $baseEndOfMonth->gt($minimalDuaTahun) ? $baseEndOfMonth : $minimalDuaTahun;
         } else {
-            // Estimasi bulan kerja yang dibutuhkan dengan asumsi predikat Baik (100% koefisien)
             $koef = (float) ($koefisienTahunan ?: 12.500);
             $akPerBulan = $koef / 12;
             $bulanDibutuhkan = (int) ceil($sisaAk / $akPerBulan);
@@ -185,17 +228,19 @@ class KenaikanPangkatService
             $kandidatTanggal = $estimasiSelesaiKumpul->gt($minimalDuaTahun) ? $estimasiSelesaiKumpul : $minimalDuaTahun;
         }
 
-        // Petakan ke 12 Periode KP BKN terdekat (tanggal 1 setiap bulan sesuai PerBKN No. 4 Tahun 2025)
         $periodeBknMurni = $this->snapKePeriodeKpBkn($kandidatTanggal);
         $periodeHariKerja = $this->hariKerjaService->geserKeHariKerjaBerikutnya($periodeBknMurni);
+
+        $ketDasar = $sisaAk <= 0
+            ? 'Target AK terpenuhi, dipetakan ke Periode KP BKN terdekat'
+            : 'Estimasi AK penuh dalam ' . ceil($sisaAk / (($koefisienTahunan ?: 12.5) / 12)) . ' bulan (asumsi predikat Baik)';
 
         return [
             'tanggal_periode_bkn_murni' => $periodeBknMurni->toDateString(),
             'proyeksi_kp_berikutnya'    => $periodeHariKerja->toDateString(),
             'digeser'                   => !$periodeBknMurni->equalTo($periodeHariKerja),
-            'keterangan'                => $sisaAk <= 0
-                ? 'Target AK terpenuhi, dipetakan ke Periode KP BKN terdekat'
-                : 'Estimasi AK penuh dalam ' . ceil($sisaAk / (($koefisienTahunan ?: 12.5) / 12)) . ' bulan (asumsi predikat Baik)',
+            'info_tubel'                => $infoTubel,
+            'keterangan'                => $ketDasar . $suffixTubel,
         ];
     }
 
@@ -206,7 +251,6 @@ class KenaikanPangkatService
     {
         $tgl = $tanggal->copy()->startOfDay();
 
-        // Jika sudah tepat tanggal 1, langsung gunakan tanggal tersebut; jika lewat tanggal 1, masuk tanggal 1 bulan berikutnya
         if ($tgl->day === 1) {
             return $tgl;
         }
@@ -222,7 +266,6 @@ class KenaikanPangkatService
         $totalPak = (float) $riwayatPangkat->riwayatPak()->sum('ak_diperoleh');
         $akTerkumpul = round((float) $riwayatPangkat->ak_dasar_awal + $totalPak, 3);
 
-        // Ambil tanggal akhir PAK terakhir sebagai patokan waktu pengumpulan AK
         $pakTerakhir = $riwayatPangkat->riwayatPak()->first();
         $tanggalPatokan = $pakTerakhir
             ? Carbon::create($pakTerakhir->tahun_penilaian, $pakTerakhir->bulan_selesai, 1)->endOfMonth()
@@ -234,7 +277,8 @@ class KenaikanPangkatService
             (float) $riwayatPangkat->target_ak,
             $akTerkumpul,
             (float) $riwayatPangkat->koefisien_tahunan,
-            $tanggalPatokan
+            $tanggalPatokan,
+            $riwayatPangkat->pegawai_id
         );
 
         $riwayatPangkat->update([

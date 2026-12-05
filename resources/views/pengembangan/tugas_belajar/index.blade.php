@@ -146,19 +146,29 @@
                                 </span>
                             </td>
                             <td class="px-4 py-3.5 text-right space-y-1">
-                                @if($item->status_tubel === 'DIAJUKAN')
-                                    <button @click="openModalSk({{ $item->id }}, '{{ addslashes($namaPegawai) }}')"
-                                            class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium">
-                                        Input SK Tubel
-                                    </button>
-                                @endif
+                                <div class="flex flex-wrap justify-end gap-1.5">
+                                    <a href="{{ route('pengembangan.tubel.cetak_sk', $item->id) }}" target="_blank"
+                                       class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium transition">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                                        </svg>
+                                        Cetak SK
+                                    </a>
 
-                                @if(in_array($item->status_tubel, ['DISETUJUI', 'AKTIF_KULIAH', 'LULUS_MENUNGGU_PG']))
-                                    <button @click="openModalPg({{ $item->id }}, '{{ addslashes($namaPegawai) }}', {{ $item->is_linier_jabatan ? 'true' : 'false' }}, '{{ $item->jenis_tubel }}')"
-                                            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">
-                                        Lulus & PG BKN
-                                    </button>
-                                @endif
+                                    @if($item->status_tubel === 'DIAJUKAN')
+                                        <button @click="openModalSk({{ $item->id }}, '{{ addslashes($namaPegawai) }}')"
+                                                class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium transition">
+                                            Input SK Tubel
+                                        </button>
+                                    @endif
+
+                                    @if(in_array($item->status_tubel, ['DISETUJUI', 'AKTIF_KULIAH', 'LULUS_MENUNGGU_PG']))
+                                        <button @click="openModalPg({{ $item->id }}, '{{ addslashes($namaPegawai) }}', {{ $item->is_linier_jabatan ? 'true' : 'false' }}, '{{ $item->jenis_tubel }}')"
+                                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition">
+                                            Lulus & PG BKN
+                                        </button>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty

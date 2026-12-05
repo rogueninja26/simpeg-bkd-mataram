@@ -12,7 +12,7 @@
                 Monitoring pemenuhan kewajiban minimal 20 JP/tahun (PP 17/2020) & Dimensi Kompetensi IP ASN (Bobot 40%).
             </p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <form method="GET" action="{{ route('pengembangan.jp.index') }}" class="flex items-center gap-2">
                 <input type="hidden" name="tab" value="{{ $tab }}">
                 <select name="tahun" onchange="this.form.submit()" class="rounded-xl border-slate-300 text-sm font-semibold text-slate-700">
@@ -21,6 +21,13 @@
                     @endfor
                 </select>
             </form>
+            <a href="{{ route('pengembangan.jp.cetak_nominatif', ['tahun' => $tahun]) }}" target="_blank"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-sm transition">
+                <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                </svg>
+                Cetak Nominatif IP ASN
+            </a>
             <button @click="modalTambah = true"
                     class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

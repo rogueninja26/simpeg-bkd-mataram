@@ -7,15 +7,18 @@ use App\Models\RiwayatTugasBelajar;
 use App\Models\RiwayatPakFungsional;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Exception;
 
 class TugasBelajarService
 {
     protected $kpService;
+    protected $approvalService;
 
-    public function __construct(KenaikanPangkatService $kpService)
+    public function __construct(KenaikanPangkatService $kpService, ApprovalRoutingService $approvalService)
     {
         $this->kpService = $kpService;
+        $this->approvalService = $approvalService;
     }
 
     /**
@@ -69,43 +72,65 @@ class TugasBelajarService
     }
 
     /**
-     * Simpan pengajuan baru Tugas Belajar / Izin Kuliah Mandiri
+     * Simpan pengajuan baru Tugas Belajar / Izin Kuliah Mandiri & kirim tiket ke Pusat Approval
      */
     public function ajukanTugasBelajar(array $data, int $userId): RiwayatTugasBelajar
     {
-        $pegawai = Pegawai::with(['jabatanAktif', 'riwayatPangkat'])->findOrFail($data['pegawai_id']);
-        $kelayakan = $this->deteksiKelayakanPegawai($pegawai);
+        return DB::transaction(function () use ($data, $userId) {
+            $pegawai = Pegawai::with(['jabatanAktif', 'riwayatPangkat'])->findOrFail($data['pegawai_id']);
+            $kelayakan = $this->deteksiKelayakanPegawai($pegawai);
 
-        // Guard regulasi: PPPK tidak boleh mengambil skema Tugas Belajar PNS
-        if ($kelayakan['is_pppk'] && $data['jenis_tubel'] !== 'IZIN_KULIAH_MANDIRI') {
-            throw new Exception('Pegawai berstatus PPPK hanya dapat mengajukan Izin Kuliah Mandiri di luar jam dinas.');
-        }
+            // Guard regulasi: PPPK tidak boleh mengambil skema Tugas Belajar PNS
+            if ($kelayakan['is_pppk'] && $data['jenis_tubel'] !== 'IZIN_KULIAH_MANDIRI') {
+                throw new Exception('Pegawai berstatus PPPK hanya dapat mengajukan Izin Kuliah Mandiri di luar jam dinas.');
+            }
 
-        $mulai = Carbon::parse($data['tanggal_mulai']);
-        $selesai = Carbon::parse($data['tanggal_selesai_rencana']);
-        $ikatanDinas = $this->hitungMasaIkatanDinas($data['jenis_tubel'], $mulai, $selesai);
+            $mulai = Carbon::parse($data['tanggal_mulai']);
+            $selesai = Carbon::parse($data['tanggal_selesai_rencana']);
+            $ikatanDinas = $this->hitungMasaIkatanDinas($data['jenis_tubel'], $mulai, $selesai);
+            $hasSkAwal = !empty($data['nomor_sk_tubel']);
 
-        return RiwayatTugasBelajar::create([
-            'pegawai_id'              => $pegawai->id,
-            'riwayat_pangkat_id'      => $kelayakan['riwayat_pangkat_id'],
-            'jenis_tubel'             => $data['jenis_tubel'],
-            'sumber_biaya'            => $kelayakan['is_pppk'] ? 'MANDIRI' : $data['sumber_biaya'],
-            'nama_sponsor_beasiswa'   => $data['nama_sponsor_beasiswa'] ?? null,
-            'jenjang_pendidikan'      => $data['jenjang_pendidikan'],
-            'program_studi'           => $data['program_studi'],
-            'institusi_pendidikan'    => $data['institusi_pendidikan'],
-            'akreditasi_prodi'        => $data['akreditasi_prodi'],
-            'nomor_sk_akreditasi'     => $data['nomor_sk_akreditasi'] ?? null,
-            'is_linier_jabatan'       => (bool) ($data['is_linier_jabatan'] ?? false),
-            'tanggal_mulai'           => $mulai,
-            'tanggal_selesai_rencana' => $selesai,
-            'masa_ikatan_dinas_bulan' => $ikatanDinas,
-            'nomor_sk_tubel'          => $data['nomor_sk_tubel'] ?? null,
-            'tanggal_sk_tubel'        => $data['tanggal_sk_tubel'] ?? null,
-            'status_tubel'            => !empty($data['nomor_sk_tubel']) ? 'AKTIF_KULIAH' : 'DIAJUKAN',
-            'keterangan'              => $data['keterangan'] ?? null,
-            'created_by'              => $userId,
-        ]);
+            $tubel = RiwayatTugasBelajar::create([
+                'pegawai_id'              => $pegawai->id,
+                'riwayat_pangkat_id'      => $kelayakan['riwayat_pangkat_id'],
+                'jenis_tubel'             => $data['jenis_tubel'],
+                'sumber_biaya'            => $kelayakan['is_pppk'] ? 'MANDIRI' : $data['sumber_biaya'],
+                'nama_sponsor_beasiswa'   => $data['nama_sponsor_beasiswa'] ?? null,
+                'jenjang_pendidikan'      => $data['jenjang_pendidikan'],
+                'program_studi'           => $data['program_studi'],
+                'institusi_pendidikan'    => $data['institusi_pendidikan'],
+                'akreditasi_prodi'        => $data['akreditasi_prodi'],
+                'nomor_sk_akreditasi'     => $data['nomor_sk_akreditasi'] ?? null,
+                'is_linier_jabatan'       => (bool) ($data['is_linier_jabatan'] ?? false),
+                'tanggal_mulai'           => $mulai,
+                'tanggal_selesai_rencana' => $selesai,
+                'masa_ikatan_dinas_bulan' => $ikatanDinas,
+                'nomor_sk_tubel'          => $data['nomor_sk_tubel'] ?? null,
+                'tanggal_sk_tubel'        => $data['tanggal_sk_tubel'] ?? null,
+                'status_tubel'            => $hasSkAwal ? 'AKTIF_KULIAH' : 'DIAJUKAN',
+                'keterangan'              => $data['keterangan'] ?? null,
+                'created_by'              => $userId,
+            ]);
+
+            // Otomatis kirim ke antrean Paraf & TTE Kepala Badan (Pusat Approval)
+            if (!$hasSkAwal && Schema::hasTable('approval_dokumen')) {
+                $namaPegawai = $pegawai->nama_lengkap ?? $pegawai->nama ?? 'Pegawai ASN';
+                $skemaLabel = $data['jenis_tubel'] === 'IZIN_KULIAH_MANDIRI'
+                    ? 'Izin Kuliah Mandiri'
+                    : 'Tugas Belajar';
+
+                $this->approvalService->initiateApproval([
+                    'modul'              => 'TUGAS_BELAJAR',
+                    'referensi_tabel'    => 'riwayat_tugas_belajar',
+                    'referensi_id'       => $tubel->id,
+                    'judul_dokumen'      => "Pengajuan {$skemaLabel} ({$data['jenjang_pendidikan']} {$data['program_studi']}) - {$namaPegawai}",
+                    'pemohon_pegawai_id' => $pegawai->id,
+                    'tanggal_dokumen'    => now()->toDateString(),
+                ]);
+            }
+
+            return $tubel;
+        });
     }
 
     /**

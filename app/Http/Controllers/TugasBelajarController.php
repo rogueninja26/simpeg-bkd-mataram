@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ApprovalDokumen;
 use App\Models\Pegawai;
+use App\Models\PejabatStrukturalBkd;
 use App\Models\RiwayatTugasBelajar;
 use App\Services\TugasBelajarService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Exception;
 
 class TugasBelajarController extends Controller
@@ -135,5 +138,25 @@ class TugasBelajarController extends Controller
         $this->tubelService->prosesLulusDanPencantumanGelar($tubel, $validated);
 
         return back()->with('success', 'Data kelulusan & Pencantuman Gelar berhasil diproses.');
+    }
+
+    public function cetakSk($id)
+    {
+        $tubel = RiwayatTugasBelajar::with(['pegawai.jabatanAktif', 'pegawai.unitKerjaAktif', 'riwayatPangkat'])
+            ->findOrFail($id);
+
+        $approvalDokumen = Schema::hasTable('approval_dokumen')
+            ? ApprovalDokumen::with(['finalSigner', 'steps.approver'])
+                ->where('modul', 'TUGAS_BELAJAR')
+                ->where('referensi_id', $tubel->id)
+                ->latest()
+                ->first()
+            : null;
+
+        $pejabatKaban = Schema::hasTable('pejabat_struktural_bkd')
+            ? PejabatStrukturalBkd::with('pegawai')->where('kode_posisi', 'KEPALA_BADAN')->first()
+            : null;
+
+        return view('pengembangan.tugas_belajar.cetak_sk', compact('tubel', 'approvalDokumen', 'pejabatKaban'));
     }
 }

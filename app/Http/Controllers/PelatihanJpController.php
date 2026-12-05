@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MasterUnitKerja;
 use App\Models\Pegawai;
+use App\Models\PejabatStrukturalBkd;
 use App\Models\RiwayatPelatihanJp;
 use App\Services\PelatihanJpService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class PelatihanJpController extends Controller
@@ -81,6 +84,33 @@ class PelatihanJpController extends Controller
             'pegawaiList',
             'tahun',
             'tab'
+        ));
+    }
+
+    public function cetakNominatif(Request $request)
+    {
+        $tahun = (int) ($request->get('tahun') ?: date('Y'));
+        $unitKerjaId = $request->filled('unit_kerja_id') ? (int) $request->unit_kerja_id : null;
+
+        $rekapPegawai = $this->jpService->getRekapUnitKerja($tahun, $unitKerjaId);
+        $unitKerja = ($unitKerjaId && Schema::hasTable('master_unit_kerja'))
+            ? MasterUnitKerja::find($unitKerjaId)
+            : null;
+
+        $pejabatKaban = Schema::hasTable('pejabat_struktural_bkd')
+            ? PejabatStrukturalBkd::with('pegawai')->where('kode_posisi', 'KEPALA_BADAN')->first()
+            : null;
+
+        $pejabatKasubag = Schema::hasTable('pejabat_struktural_bkd')
+            ? PejabatStrukturalBkd::with('pegawai')->where('kode_posisi', 'KASUBAG_UMPEG')->first()
+            : null;
+
+        return view('pengembangan.pelatihan_jp.cetak_nominatif', compact(
+            'rekapPegawai',
+            'tahun',
+            'unitKerja',
+            'pejabatKaban',
+            'pejabatKasubag'
         ));
     }
 

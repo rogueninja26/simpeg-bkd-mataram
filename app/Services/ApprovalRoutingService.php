@@ -13,14 +13,30 @@ use Illuminate\Support\Str;
 class ApprovalRoutingService
 {
     /**
-     * Cek apakah pejabat sedang Cuti (disetujui) atau Perjalanan Dinas pada tanggal target.
-     * Sesuaikan nama tabel cuti/sppd jika berbeda di database Anda.
+     * Cek apakah pejabat sedang Cuti (disetujui), Perjalanan Dinas,
+     * atau sedang Tugas Belajar Dibebaskan dari Jabatan pada tanggal target.
      */
     public function cekStatusBerhalangan(int $pegawaiId, ?string $tanggal = null): ?string
     {
         $tgl = $tanggal ? Carbon::parse($tanggal)->toDateString() : Carbon::today()->toDateString();
 
-        // 1. Cek tabel cuti (jika sudah tersedia)
+        // 1. Cek Tugas Belajar Dibebaskan dari Jabatan (SE MenPANRB 28/2021)
+        if (DB::getSchemaBuilder()->hasTable('riwayat_tugas_belajar')) {
+            $tubel = DB::table('riwayat_tugas_belajar')
+                ->where('pegawai_id', $pegawaiId)
+                ->where('jenis_tubel', 'DIBEBASKAN')
+                ->whereIn('status_tubel', ['DISETUJUI', 'AKTIF_KULIAH'])
+                ->whereDate('tanggal_mulai', '<=', $tgl)
+                ->whereDate('tanggal_selesai_rencana', '>=', $tgl)
+                ->first();
+
+            if ($tubel) {
+                $selesai = Carbon::parse($tubel->tanggal_selesai_rencana)->format('d/m/Y');
+                return "Sedang Tugas Belajar Dibebaskan dari Jabatan ({$tubel->jenjang_pendidikan} {$tubel->program_studi} s.d. {$selesai})";
+            }
+        }
+
+        // 2. Cek tabel cuti (jika sudah tersedia)
         if (DB::getSchemaBuilder()->hasTable('pengajuan_cuti')) {
             $cuti = DB::table('pengajuan_cuti')
                 ->where('pegawai_id', $pegawaiId)
@@ -34,7 +50,7 @@ class ApprovalRoutingService
             }
         }
 
-        // 2. Cek tabel SPPD (jika sudah tersedia)
+        // 3. Cek tabel SPPD (jika sudah tersedia)
         if (DB::getSchemaBuilder()->hasTable('sppd')) {
             $sppd = DB::table('sppd')
                 ->where('pegawai_id', $pegawaiId)
@@ -57,7 +73,7 @@ class ApprovalRoutingService
     public function initiateApproval(array $payload): ApprovalDokumen
     {
         return DB::transaction(function () use ($payload) {
-            $modul = $payload['modul']; // MODEL_DK, CUTI, SPPD_DALAM, SPPD_LUAR, REKAP_TPP
+            $modul = $payload['modul']; // MODEL_DK, CUTI, SPPD_DALAM, SPPD_LUAR, REKAP_TPP, TUGAS_BELAJAR
             $pemohonId = $payload['pemohon_pegawai_id'];
             $tanggalRef = $payload['tanggal_dokumen'] ?? now()->toDateString();
 
@@ -72,7 +88,7 @@ class ApprovalRoutingService
             $rawChain = [];
 
             if ($modul === 'MODEL_DK') {
-                // Khusus Model DK: Kasubag Umum & Kepegawaian -> Sekretaris (atau Kaban jika Sekretaris cuti)
+                // Khusus Model DK: Kasubag Umum & Kepegawaian -> Sekretaris (atau Kaban jika Sekretaris berhalangan)
                 $rawChain[] = ['label' => 'Kasubag Umum & Kepegawaian', 'pegawai_id' => $kasubagUmpegId, 'role_code' => 'KASUBAG_UMPEG'];
                 $rawChain[] = ['label' => 'Sekretaris BKD', 'pegawai_id' => $sekretarisId, 'role_code' => 'SEKRETARIS'];
                 $rawChain[] = ['label' => 'Kepala Badan Keuangan Daerah', 'pegawai_id' => $kabanId, 'role_code' => 'KEPALA_BADAN', 'only_if_prev_skipped' => true];
@@ -104,9 +120,17 @@ class ApprovalRoutingService
                 }
                 $rawChain[] = ['label' => 'Sekretaris BKD', 'pegawai_id' => $sekretarisId, 'role_code' => 'SEKRETARIS'];
                 $rawChain[] = ['label' => 'Kepala Badan Keuangan Daerah', 'pegawai_id' => $kabanId, 'role_code' => 'KEPALA_BADAN'];
+            } elseif ($modul === 'TUGAS_BELAJAR') {
+                // Pengajuan Tugas Belajar / Izin Kuliah: Kabid (Eselon III) -> Kasubag Umpeg -> Sekretaris -> Kepala Badan
+                if ($hierarki && $hierarki->atasan_eselon_3_id) {
+                    $rawChain[] = ['label' => 'Kepala Bidang / Eselon III', 'pegawai_id' => $hierarki->atasan_eselon_3_id, 'role_code' => 'ESELON_3'];
+                }
+                $rawChain[] = ['label' => 'Kasubag Umum & Kepegawaian', 'pegawai_id' => $kasubagUmpegId, 'role_code' => 'KASUBAG_UMPEG'];
+                $rawChain[] = ['label' => 'Sekretaris BKD', 'pegawai_id' => $sekretarisId, 'role_code' => 'SEKRETARIS'];
+                $rawChain[] = ['label' => 'Kepala Badan Keuangan Daerah', 'pegawai_id' => $kabanId, 'role_code' => 'KEPALA_BADAN'];
             }
 
-            // Evaluasi status berhalangan (Cuti/SPPD) & tentukan siapa TTD_FINAL
+            // Evaluasi status berhalangan (Tubel Dibebaskan/Cuti/SPPD) & tentukan siapa TTD_FINAL
             $evaluatedSteps = [];
             $sekretarisSkipped = false;
             $kabanSkipped = false;
@@ -115,7 +139,7 @@ class ApprovalRoutingService
                 if (empty($item['pegawai_id'])) {
                     continue;
                 }
-                // Untuk Model DK, Kaban hanya masuk jika Sekretaris cuti/SPPD
+                // Untuk Model DK, Kaban hanya masuk jika Sekretaris berhalangan
                 if (!empty($item['only_if_prev_skipped']) && !$sekretarisSkipped) {
                     continue;
                 }

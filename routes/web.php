@@ -307,6 +307,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/tugas-belajar', [TugasBelajarController::class, 'index'])->name('tubel.index');
         Route::get('/tugas-belajar/cek-kelayakan/{pegawaiId}', [TugasBelajarController::class, 'cekKelayakan'])->name('tubel.cek_kelayakan');
         Route::post('/tugas-belajar', [TugasBelajarController::class, 'store'])->name('tubel.store');
+        Route::get('/tugas-belajar/{id}/cetak-sk', [TugasBelajarController::class, 'cetakSk'])->name('tubel.cetak_sk');
 
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
             Route::patch('/tugas-belajar/{id}/terbitkan-sk', [TugasBelajarController::class, 'terbitkanSk'])->name('tubel.terbitkan_sk');
@@ -315,6 +316,7 @@ Route::middleware('auth')->group(function () {
 
         // 13.2 Rekapitulasi Pelatihan & Logbook 20 JP ASN (IP ASN)
         Route::get('/pelatihan-jp', [PelatihanJpController::class, 'index'])->name('jp.index');
+        Route::get('/pelatihan-jp/cetak-nominatif', [PelatihanJpController::class, 'cetakNominatif'])->name('jp.cetak_nominatif');
         Route::post('/pelatihan-jp', [PelatihanJpController::class, 'store'])->name('jp.store');
         Route::delete('/pelatihan-jp/{id}', [PelatihanJpController::class, 'destroy'])->name('jp.destroy');
 
