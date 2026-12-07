@@ -8,18 +8,156 @@ use App\Models\PengajuanCutiIzin;
 use App\Models\RekapPresensiBulanan;
 use App\Services\ApprovalRoutingService;
 use App\Services\CutiPresensiService;
+use App\Services\HariKerjaService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class CutiPresensiController extends Controller
 {
-    protected $service;
+    protected CutiPresensiService $service;
+    protected HariKerjaService $hariKerjaService;
 
-    public function __construct(CutiPresensiService $service)
+    public function __construct(CutiPresensiService $service, HariKerjaService $hariKerjaService)
     {
         $this->service = $service;
+        $this->hariKerjaService = $hariKerjaService;
+    }
+
+    /**
+     * Hitung saldo & hak cuti ASN sesuai PP 11/2017 jo. PP 17/2020 & Perka BKN 7/2021.
+     */
+    private function hitungSaldoCutiPegawai(?Pegawai $pegawai, int $tahun): array
+    {
+        $default = [
+            'tahun'                => $tahun,
+            'masa_kerja_tahun'     => 0,
+            'is_non_asn'           => false,
+            'layak_cuti_tahunan'   => false,
+            'layak_cuti_besar'     => false,
+            'gugur_karena_besar'   => false,
+            'kuota_dasar'          => 12,
+            'sisa_tahun_lalu'      => 0,
+            'total_hak_tahunan'    => 12,
+            'terpakai_disetujui'   => 0,
+            'sedang_diajukan'      => 0,
+            'sisa_tersedia'        => 12,
+            'catatan_regulasi'     => 'Data pegawai belum tertaut.',
+        ];
+
+        if (!$pegawai) {
+            return $default;
+        }
+
+        $isNonAsn = in_array(strtoupper((string) $pegawai->status_kepegawaian), ['KONTRAK', 'PPPK_PARUH', 'NON_ASN'], true);
+
+        // Hitung masa kerja dari TMT CPNS / TMT Awal Masuk / TMT Pangkat pertama
+        $tmtAwal = $pegawai->tmt_cpns ?? $pegawai->tmt_awal_masuk ?? null;
+        if (!$tmtAwal) {
+            $pangkatPertama = $pegawai->riwayatPangkat()->orderBy('tmt_pangkat')->first();
+            $tmtAwal = $pangkatPertama->tmt_pangkat ?? null;
+        }
+
+        $masaKerjaTahun = $tmtAwal ? Carbon::parse($tmtAwal)->diffInYears(now()) : 5;
+        $layakCutiTahunan = !$isNonAsn && ($masaKerjaTahun >= 1);
+        $layakCutiBesar   = !$isNonAsn && (strtoupper((string) $pegawai->status_kepegawaian) === 'PNS') && ($masaKerjaTahun >= 5);
+
+        // Cek apakah mengambil Cuti Besar pada tahun berjalan (menggugurkan Cuti Tahunan tahun berjalan)
+        $adaCutiBesar = PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->where('jenis_cuti_izin', 'Cuti_Besar')
+            ->whereYear('tgl_mulai', $tahun)
+            ->whereIn('status_approval', ['Diajukan', 'Disetujui_Atasan', 'Disetujui_Kaban'])
+            ->exists();
+
+        // Hitung carry-over sisa cuti tahun lalu (maksimal 6 hari kerja per Perka BKN 7/2021)
+        $terpakaiTahunLalu = (int) PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->where('jenis_cuti_izin', 'Cuti_Tahunan')
+            ->whereYear('tgl_mulai', $tahun - 1)
+            ->whereIn('status_approval', ['Disetujui_Atasan', 'Disetujui_Kaban'])
+            ->sum('jumlah_hari_kerja');
+
+        $adaRiwayatTahunLalu = PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->whereYear('tgl_mulai', $tahun - 1)
+            ->exists();
+
+        $sisaTahunLalu = ($layakCutiTahunan && !$adaCutiBesar && $adaRiwayatTahunLalu)
+            ? min(6, max(0, 12 - $terpakaiTahunLalu))
+            : 0;
+
+        $kuotaDasar = ($layakCutiTahunan && !$adaCutiBesar) ? 12 : 0;
+        $totalHak   = $kuotaDasar + $sisaTahunLalu;
+
+        $terpakaiDisetujui = (int) PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->where('jenis_cuti_izin', 'Cuti_Tahunan')
+            ->whereYear('tgl_mulai', $tahun)
+            ->whereIn('status_approval', ['Disetujui_Atasan', 'Disetujui_Kaban'])
+            ->sum('jumlah_hari_kerja');
+
+        $sedangDiajukan = (int) PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->where('jenis_cuti_izin', 'Cuti_Tahunan')
+            ->whereYear('tgl_mulai', $tahun)
+            ->where('status_approval', 'Diajukan')
+            ->sum('jumlah_hari_kerja');
+
+        $sisaTersedia = max(0, $totalHak - $terpakaiDisetujui - $sedangDiajukan);
+
+        $catatan = 'Kuota dasar ASN 12 hari kerja/tahun (PP 11/2017 & Perka BKN 7/2021).';
+        if ($isNonAsn) {
+            $catatan = 'Status Kontrak / PPPK Paruh Waktu hanya menggunakan jenis Izin Kontrak.';
+        } elseif (!$layakCutiTahunan) {
+            $catatan = 'Masa kerja kurang dari 1 tahun terus-menerus: belum memenuhi syarat Cuti Tahunan.';
+        } elseif ($adaCutiBesar) {
+            $catatan = 'Hak Cuti Tahunan tahun berjalan gugur karena pegawai mengambil Cuti Besar.';
+        }
+
+        return [
+            'tahun'              => $tahun,
+            'masa_kerja_tahun'   => $masaKerjaTahun,
+            'is_non_asn'         => $isNonAsn,
+            'layak_cuti_tahunan' => $layakCutiTahunan,
+            'layak_cuti_besar'   => $layakCutiBesar,
+            'gugur_karena_besar' => $adaCutiBesar,
+            'kuota_dasar'        => $kuotaDasar,
+            'sisa_tahun_lalu'    => $sisaTahunLalu,
+            'total_hak_tahunan'  => $totalHak,
+            'terpakai_disetujui' => $terpakaiDisetujui,
+            'sedang_diajukan'    => $sedangDiajukan,
+            'sisa_tersedia'      => $sisaTersedia,
+            'catatan_regulasi'   => $catatan,
+        ];
+    }
+
+    /**
+     * Hitung durasi hari sesuai kategori cuti BKN:
+     * - Cuti Tahunan & Izin Kontrak => Hari Kerja Aktif (via HariKerjaService)
+     * - Cuti Sakit, Melahirkan, Alasan Penting, Cuti Besar => Hari Kalender
+     */
+    private function hitungDurasiSesuaiRegulasi(string $jenisCuti, string $tglMulai, string $tglSelesai): int
+    {
+        $start = Carbon::parse($tglMulai)->startOfDay();
+        $end   = Carbon::parse($tglSelesai)->startOfDay();
+
+        if ($end->lt($start)) {
+            return 0;
+        }
+
+        if (in_array($jenisCuti, ['Cuti_Tahunan', 'Izin_Kontrak'], true)) {
+            $hariKerja = 0;
+            $cursor = $start->copy();
+            while ($cursor->lte($end)) {
+                if ($this->hariKerjaService->isHariKerja($cursor)) {
+                    $hariKerja++;
+                }
+                $cursor->addDay();
+            }
+            return $hariKerja;
+        }
+
+        // Cuti Sakit, Cuti Melahirkan, Cuti Alasan Penting, dan Cuti Besar dihitung hari kalender
+        return $start->diffInDays($end) + 1;
     }
 
     /**
@@ -28,11 +166,17 @@ class CutiPresensiController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $pegawaiLogin = Pegawai::where('user_id', $user->id)->first();
+        $pegawaiLogin = Pegawai::with('riwayatPangkat')->where('user_id', $user->id)->first();
         $roleName = $user->role->nama_role ?? 'Pegawai';
 
         $bulan = (int) $request->get('bulan', date('n'));
         $tahun = (int) $request->get('tahun', date('Y'));
+
+        $saldoCuti = $this->hitungSaldoCutiPegawai($pegawaiLogin, $tahun);
+
+        $isAdminOrPimpinan = in_array($roleName, [
+            'SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'
+        ], true);
 
         // Query Pengajuan Cuti/Izin beserta tiket approval terpusat
         $queryCuti = PengajuanCutiIzin::with([
@@ -42,7 +186,7 @@ class CutiPresensiController extends Controller
             'approvalDokumen.finalSigner',
         ])->orderByDesc('id');
 
-        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+        if (!$isAdminOrPimpinan) {
             $queryCuti->where('pegawai_id', $pegawaiLogin->id ?? 0);
         }
 
@@ -53,7 +197,7 @@ class CutiPresensiController extends Controller
             ->where('bulan', $bulan)
             ->where('tahun', $tahun);
 
-        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+        if (!$isAdminOrPimpinan) {
             $queryPresensi->where('pegawai_id', $pegawaiLogin->id ?? 0);
         }
 
@@ -70,6 +214,7 @@ class CutiPresensiController extends Controller
         return view('cuti_presensi.index', compact(
             'pegawaiLogin',
             'roleName',
+            'saldoCuti',
             'daftarCuti',
             'rekapPresensi',
             'daftarAtasan',
@@ -96,7 +241,7 @@ class CutiPresensiController extends Controller
             'approvalDokumen.steps.approver.jabatanAktif',
         ])->findOrFail($id);
 
-        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'])) {
+        if (!in_array($roleName, ['SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'], true)) {
             abort_unless(($pegawaiLogin->id ?? 0) === $cuti->pegawai_id, 403);
         }
 
@@ -104,12 +249,12 @@ class CutiPresensiController extends Controller
     }
 
     /**
-     * Simpan Pengajuan Cuti / Izin Mandiri oleh Pegawai dan kirim ke Pusat Approval
+     * Simpan Pengajuan Cuti / Izin Mandiri dengan Validasi Regulasi ASN BKN
      */
     public function store(Request $request, ApprovalRoutingService $routingService)
     {
         $user = Auth::user();
-        $pegawai = Pegawai::where('user_id', $user->id)->firstOrFail();
+        $pegawai = Pegawai::with('riwayatPangkat')->where('user_id', $user->id)->firstOrFail();
 
         $validated = $request->validate([
             'atasan_id'          => 'nullable|exists:pegawai,id',
@@ -125,16 +270,117 @@ class CutiPresensiController extends Controller
             'tgl_selesai'        => 'required|date|after_or_equal:tgl_mulai',
             'alasan'             => 'required|string|max:1000',
             'alamat_selama_cuti' => 'nullable|string|max:500',
-            'lampiran_bukti'     => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:2048',
+            'lampiran_bukti'     => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ]);
 
-        if (in_array($pegawai->status_kepegawaian, ['KONTRAK', 'PPPK_PARUH']) && $validated['jenis_cuti_izin'] !== 'Izin_Kontrak') {
-            return back()->withErrors(['jenis_cuti_izin' => 'Pegawai Kontrak / PPPK Paruh Waktu hanya dapat memilih jenis Izin Kontrak.'])->withInput();
+        $jenis = $validated['jenis_cuti_izin'];
+        $statusPegawai = strtoupper((string) $pegawai->status_kepegawaian);
+
+        // 1. Validasi Status Kepegawaian (Kontrak / PPPK Paruh Waktu)
+        if (in_array($statusPegawai, ['KONTRAK', 'PPPK_PARUH', 'NON_ASN'], true) && $jenis !== 'Izin_Kontrak') {
+            return back()->withErrors([
+                'jenis_cuti_izin' => 'Pegawai Kontrak / PPPK Paruh Waktu hanya dapat memilih jenis Izin Kontrak.'
+            ])->withInput();
         }
 
-        $jumlahHari = $this->service->hitungHariKerja($validated['tgl_mulai'], $validated['tgl_selesai']);
+        if (!in_array($statusPegawai, ['KONTRAK', 'PPPK_PARUH', 'NON_ASN'], true) && $jenis === 'Izin_Kontrak') {
+            return back()->withErrors([
+                'jenis_cuti_izin' => 'ASN (PNS / PPPK Penuh Waktu) wajib menggunakan jenis Cuti ASN, bukan Izin Kontrak.'
+            ])->withInput();
+        }
+
+        // 2. Validasi Anti-Overlap (Bentrok tanggal dengan cuti aktif lain)
+        $bentrokCuti = PengajuanCutiIzin::where('pegawai_id', $pegawai->id)
+            ->whereIn('status_approval', ['Diajukan', 'Disetujui_Atasan', 'Disetujui_Kaban'])
+            ->where(function ($q) use ($validated) {
+                $q->whereBetween('tgl_mulai', [$validated['tgl_mulai'], $validated['tgl_selesai']])
+                  ->orWhereBetween('tgl_selesai', [$validated['tgl_mulai'], $validated['tgl_selesai']])
+                  ->orWhere(function ($sub) use ($validated) {
+                      $sub->where('tgl_mulai', '<=', $validated['tgl_mulai'])
+                          ->where('tgl_selesai', '>=', $validated['tgl_selesai']);
+                  });
+            })
+            ->first();
+
+        if ($bentrokCuti) {
+            return back()->withErrors([
+                'tgl_mulai' => "Rentang tanggal bertabrakan dengan pengajuan {$bentrokCuti->label_jenis} ({$bentrokCuti->tgl_mulai->format('d/m/Y')} - {$bentrokCuti->tgl_selesai->format('d/m/Y')}) yang masih aktif."
+            ])->withInput();
+        }
+
+        // 3. Hitung Durasi (Hari Kerja vs Hari Kalender sesuai jenis cuti)
+        $jumlahHari = $this->hitungDurasiSesuaiRegulasi($jenis, $validated['tgl_mulai'], $validated['tgl_selesai']);
         if ($jumlahHari <= 0) {
-            return back()->withErrors(['tgl_mulai' => 'Rentang tanggal yang dipilih tidak memiliki hari kerja aktif.'])->withInput();
+            return back()->withErrors([
+                'tgl_mulai' => 'Rentang tanggal yang dipilih tidak memiliki hari kerja aktif.'
+            ])->withInput();
+        }
+
+        // 4. Validasi Spesifik per Jenis Cuti Pemerintah (PP 11/2017 & Perka BKN 7/2021)
+        $tahunCuti = (int) Carbon::parse($validated['tgl_mulai'])->year;
+        $saldo = $this->hitungSaldoCutiPegawai($pegawai, $tahunCuti);
+
+        if ($jenis === 'Cuti_Tahunan') {
+            if (!$saldo['layak_cuti_tahunan']) {
+                return back()->withErrors([
+                    'jenis_cuti_izin' => 'Cuti Tahunan mensyaratkan masa kerja minimal 1 tahun secara terus-menerus (Perka BKN No. 7 Tahun 2021).'
+                ])->withInput();
+            }
+            if ($saldo['gugur_karena_besar']) {
+                return back()->withErrors([
+                    'jenis_cuti_izin' => "Hak Cuti Tahunan tahun {$tahunCuti} telah gugur karena Anda mengambil Cuti Besar pada tahun yang sama."
+                ])->withInput();
+            }
+            if ($jumlahHari > $saldo['sisa_tersedia']) {
+                return back()->withErrors([
+                    'tgl_selesai' => "Pengajuan ({$jumlahHari} hari kerja) melebihi sisa kuota Cuti Tahunan Anda tahun {$tahunCuti} ({$saldo['sisa_tersedia']} hari kerja tersisa dari total hak {$saldo['total_hak_tahunan']} hari)."
+                ])->withInput();
+            }
+        }
+
+        if ($jenis === 'Cuti_Besar') {
+            if (!$saldo['layak_cuti_besar']) {
+                return back()->withErrors([
+                    'jenis_cuti_izin' => 'Cuti Besar hanya untuk PNS dengan masa kerja minimal 5 tahun secara terus-menerus.'
+                ])->withInput();
+            }
+            if ($jumlahHari > 90) {
+                return back()->withErrors([
+                    'tgl_selesai' => 'Durasi Cuti Besar maksimal 3 bulan (90 hari kalender).'
+                ])->withInput();
+            }
+        }
+
+        if ($jenis === 'Cuti_Melahirkan') {
+            if (strtoupper((string) $pegawai->jenis_kelamin) !== 'P') {
+                return back()->withErrors([
+                    'jenis_cuti_izin' => 'Cuti Melahirkan hanya diperuntukkan bagi ASN Perempuan. ASN Pria yang mendampingi istri melahirkan dapat mengajukan Cuti Karena Alasan Penting.'
+                ])->withInput();
+            }
+            if ($jumlahHari > 90) {
+                return back()->withErrors([
+                    'tgl_selesai' => 'Durasi Cuti Melahirkan maksimal 3 bulan (90 hari kalender).'
+                ])->withInput();
+            }
+        }
+
+        if ($jenis === 'Cuti_Alasan_Penting') {
+            if ($jumlahHari > 30) {
+                return back()->withErrors([
+                    'tgl_selesai' => 'Durasi Cuti Karena Alasan Penting maksimal 1 bulan (30 hari kalender).'
+                ])->withInput();
+            }
+            if (!$request->hasFile('lampiran_bukti')) {
+                return back()->withErrors([
+                    'lampiran_bukti' => 'Cuti Karena Alasan Penting wajib melampirkan dokumen bukti pendukung (Surat Keterangan Sakit/Kematian/Nikah/Kelahiran).'
+                ])->withInput();
+            }
+        }
+
+        if ($jenis === 'Cuti_Sakit' && $jumlahHari > 1 && !$request->hasFile('lampiran_bukti')) {
+            return back()->withErrors([
+                'lampiran_bukti' => 'Cuti Sakit lebih dari 1 hari wajib melampirkan Surat Keterangan Dokter (PP 11/2017 Pasal 321).'
+            ])->withInput();
         }
 
         $lampiranPath = null;
@@ -143,8 +389,9 @@ class CutiPresensiController extends Controller
         }
 
         $tiketCreated = null;
+        $satuanHari = in_array($jenis, ['Cuti_Tahunan', 'Izin_Kontrak'], true) ? 'Hari Kerja' : 'Hari Kalender';
 
-        DB::transaction(function () use ($pegawai, $validated, $jumlahHari, $lampiranPath, $user, $request, $routingService, &$tiketCreated) {
+        DB::transaction(function () use ($pegawai, $validated, $jumlahHari, $satuanHari, $lampiranPath, $user, $request, $routingService, &$tiketCreated) {
             $cuti = PengajuanCutiIzin::create([
                 'pegawai_id'          => $pegawai->id,
                 'atasan_id'           => $validated['atasan_id'] ?? null,
@@ -165,7 +412,7 @@ class CutiPresensiController extends Controller
                 'modul'              => 'CUTI',
                 'referensi_tabel'    => 'pengajuan_cuti_izin',
                 'referensi_id'       => $cuti->id,
-                'judul_dokumen'      => "{$jenisLabel} ({$jumlahHari} Hari Kerja) - {$pegawai->nama_lengkap} (NIP. {$nipPegawai})",
+                'judul_dokumen'      => "{$jenisLabel} ({$jumlahHari} {$satuanHari}) - {$pegawai->nama_lengkap} (NIP. {$nipPegawai})",
                 'pemohon_pegawai_id' => $pegawai->id,
                 'tanggal_dokumen'    => $validated['tgl_mulai'],
             ]);
@@ -183,6 +430,58 @@ class CutiPresensiController extends Controller
 
         return redirect()->route('cuti-presensi.index')
             ->with('success', "Pengajuan cuti/izin berhasil diteruskan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket}).");
+    }
+
+    /**
+     * Hapus Pengajuan Cuti / Izin (Semua Role dengan pembatasan kepemilikan & status bagi Pegawai)
+     */
+    public function destroy(Request $request, int $id)
+    {
+        $user = Auth::user();
+        $roleName = $user->role->nama_role ?? 'Pegawai';
+        $pegawaiLogin = Pegawai::where('user_id', $user->id)->first();
+
+        $cuti = PengajuanCutiIzin::findOrFail($id);
+
+        $isAdminOrOp = in_array($roleName, [
+            'SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator'
+        ], true);
+
+        if (!$isAdminOrOp) {
+            if (($pegawaiLogin->id ?? 0) !== $cuti->pegawai_id) {
+                abort(403, 'Anda hanya dapat menghapus pengajuan cuti/izin milik Anda sendiri.');
+            }
+            if ($cuti->status_approval === 'Disetujui_Kaban') {
+                return back()->with('error', 'Pengajuan cuti yang sudah disetujui TTE Kepala Badan tidak dapat dihapus secara mandiri. Hubungi Operator Kepegawaian.');
+            }
+        }
+
+        DB::transaction(function () use ($cuti, $user, $request) {
+            $oldData = $cuti->toArray();
+
+            if (!empty($cuti->lampiran_bukti_path) && Storage::disk('public')->exists($cuti->lampiran_bukti_path)) {
+                Storage::disk('public')->delete($cuti->lampiran_bukti_path);
+            }
+
+            ApprovalDokumen::where('modul', 'CUTI')
+                ->where('referensi_id', $cuti->id)
+                ->delete();
+
+            $cuti->delete();
+
+            $this->service->catatAuditLog(
+                $user->id,
+                'DELETE_PENGAJUAN_CUTI',
+                'pengajuan_cuti_izin',
+                $oldData['id'],
+                $oldData,
+                null,
+                $request->ip()
+            );
+        });
+
+        return redirect()->route('cuti-presensi.index')
+            ->with('success', 'Data pengajuan cuti/izin dan tiket approval terkait berhasil dihapus.');
     }
 
     /**

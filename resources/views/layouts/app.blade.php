@@ -46,6 +46,25 @@
             'kp'      => 0,
             'items'   => collect(),
         ];
+
+        $notif = $smartNotifications ?? [
+            'total'          => 0,
+            'count_approval' => 0,
+            'count_tempo'    => 0,
+            'count_info'     => 0,
+            'approval_items' => collect(),
+            'tempo_items'    => collect(),
+            'info_items'     => collect(),
+        ];
+
+        $toneClasses = [
+            'danger'  => 'bg-error-container text-on-error-container',
+            'warning' => 'bg-amber-100 text-amber-800',
+            'success' => 'bg-emerald-100 text-emerald-800',
+            'primary' => 'bg-primary-container text-on-primary',
+            'info'    => 'bg-secondary-container text-on-secondary-container',
+        ];
+
         $isMonitoringRoute = request()->routeIs('monitoring.*');
         $isPengembanganRoute = request()->routeIs('pengembangan.*');
         $isJabatanRoute = request()->routeIs('referensi.jabatan.*');
@@ -419,99 +438,155 @@
                     </div>
                 </div>
 
-                <!-- Kanan: Notifikasi Lonceng, Profil User & Logout -->
+                <!-- Kanan: Pusat Notifikasi Lintas Modul (Semua Peran), Profil User & Logout -->
                 <div class="flex items-center gap-space-sm md:gap-space-md">
-                    @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
-                        <div class="relative" id="notification-wrapper">
-                            <button type="button" id="notification-btn" onclick="toggleNotificationDropdown(event)"
-                                    title="Peringatan Kontrak, KGB & Kenaikan Pangkat"
-                                    class="relative p-2 rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex items-center justify-center">
-                                <span class="material-symbols-outlined text-[22px]">notifications</span>
-                                @if($alerts['total'] > 0)
-                                    <span class="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-error text-on-error font-label-sm text-[10px] font-bold shadow-sm">
-                                        {{ $alerts['total'] > 99 ? '99+' : $alerts['total'] }}
-                                    </span>
-                                @endif
-                            </button>
+                    <div class="relative" id="notification-wrapper">
+                        <button type="button" id="notification-btn" onclick="toggleNotificationDropdown(event)"
+                                title="Pusat Notifikasi & Peringatan SIMPEG"
+                                class="relative p-2 rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex items-center justify-center">
+                            <span class="material-symbols-outlined text-[22px]">notifications</span>
+                            @if($notif['total'] > 0)
+                                <span class="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-error text-on-error font-label-sm text-[10px] font-bold shadow-sm">
+                                    {{ $notif['total'] > 99 ? '99+' : $notif['total'] }}
+                                </span>
+                            @endif
+                        </button>
 
-                            <!-- Dropdown Panel Notifikasi -->
-                            <div id="notification-dropdown"
-                                 class="hidden absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-surface-container-lowest shadow-[0_8px_28px_rgba(0,0,0,0.12)] border border-outline-variant/40 overflow-hidden z-50">
-                                <!-- Header Dropdown -->
-                                <div class="px-4 py-3 bg-surface-container-low border-b border-outline-variant/30 flex items-center justify-between">
-                                    <div>
-                                        <h3 class="font-label-lg text-label-lg text-on-surface font-bold">Peringatan Jatuh Tempo</h3>
-                                        <p class="font-label-sm text-label-sm text-on-surface-variant">Kontrak, KGB & Proyeksi Kenaikan Pangkat</p>
-                                    </div>
-                                    <span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-[11px] font-bold">
-                                        {{ $alerts['total'] }} Total
-                                    </span>
+                        <!-- Dropdown Panel Notifikasi Lintas Modul -->
+                        <div id="notification-dropdown"
+                             class="hidden absolute right-0 mt-2 w-80 sm:w-[420px] rounded-2xl bg-surface-container-lowest shadow-[0_8px_28px_rgba(0,0,0,0.14)] border border-outline-variant/40 overflow-hidden z-50">
+                            <!-- Header Dropdown -->
+                            <div class="px-4 py-3 bg-surface-container-low border-b border-outline-variant/30 flex items-center justify-between">
+                                <div>
+                                    <h3 class="font-label-lg text-label-lg text-on-surface font-bold">Pusat Notifikasi SIMPEG</h3>
+                                    <p class="font-label-sm text-label-sm text-on-surface-variant">
+                                        Peran: {{ str_replace('_', ' ', $userRole) }}
+                                    </p>
                                 </div>
+                                <span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-[11px] font-bold">
+                                    {{ $notif['total'] }} Pemberitahuan
+                                </span>
+                            </div>
 
-                                <!-- Ringkasan Kategori Filter Cepat -->
-                                <div class="grid grid-cols-3 divide-x divide-outline-variant/30 bg-surface-container-lowest border-b border-outline-variant/30 text-center">
-                                    <a href="{{ route('monitoring.kontrak.index') }}" class="py-2 px-1 hover:bg-surface-container-high transition-colors">
-                                        <span class="block font-tabular-data text-sm font-bold text-on-surface">{{ $alerts['kontrak'] }}</span>
-                                        <span class="block font-label-sm text-[10px] text-on-surface-variant uppercase">Kontrak</span>
-                                    </a>
-                                    <a href="{{ route('monitoring.kgb.index', ['filter' => 'jatuh_tempo']) }}" class="py-2 px-1 hover:bg-surface-container-high transition-colors">
-                                        <span class="block font-tabular-data text-sm font-bold text-on-surface">{{ $alerts['kgb'] }}</span>
-                                        <span class="block font-label-sm text-[10px] text-on-surface-variant uppercase">KGB</span>
-                                    </a>
-                                    <a href="{{ route('monitoring.kp.index', ['filter' => 'proyeksi']) }}" class="py-2 px-1 hover:bg-surface-container-high transition-colors">
-                                        <span class="block font-tabular-data text-sm font-bold text-on-surface">{{ $alerts['kp'] }}</span>
-                                        <span class="block font-label-sm text-[10px] text-on-surface-variant uppercase">Proyeksi KP</span>
-                                    </a>
-                                </div>
+                            <!-- 3 Tab Navigasi Cepat -->
+                            <div class="grid grid-cols-3 divide-x divide-outline-variant/30 bg-surface-container-lowest border-b border-outline-variant/30 text-center">
+                                <button type="button" onclick="switchNotifTab('notif-tab-approval')" id="btn-notif-tab-approval"
+                                        class="notif-tab-btn py-2.5 px-2 bg-primary-container/15 text-primary font-semibold transition-colors">
+                                    <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_approval'] }}</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Approval & Tugas</span>
+                                </button>
+                                <button type="button" onclick="switchNotifTab('notif-tab-tempo')" id="btn-notif-tab-tempo"
+                                        class="notif-tab-btn py-2.5 px-2 text-on-surface-variant hover:bg-surface-container-high transition-colors">
+                                    <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_tempo'] }}</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Jatuh Tempo & JP</span>
+                                </button>
+                                <button type="button" onclick="switchNotifTab('notif-tab-info')" id="btn-notif-tab-info"
+                                        class="notif-tab-btn py-2.5 px-2 text-on-surface-variant hover:bg-surface-container-high transition-colors">
+                                    <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_info'] }}</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Info & Status</span>
+                                </button>
+                            </div>
 
-                                <!-- Daftar Item Peringatan -->
-                                <div class="max-h-80 overflow-y-auto divide-y divide-outline-variant/20">
-                                    @forelse($alerts['items'] as $item)
-                                        @php
-                                            $isUrgent = $item['sisa_hari'] <= 30;
-                                            $badgeMap = [
-                                                'KONTRAK' => 'bg-error-container text-on-error-container',
-                                                'KGB'     => 'bg-secondary-container text-on-secondary-container',
-                                            ];
-                                            $badgeClass = $badgeMap[$item['kategori']] ?? 'bg-primary-container text-on-primary';
-                                        @endphp
-                                        <a href="{{ $item['url'] }}" class="flex items-start gap-3 p-3.5 hover:bg-surface-container-high/60 transition-colors">
-                                            <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $badgeClass }}">
-                                                {{ $item['kategori'] }}
-                                            </span>
-                                            <div class="flex-1 min-w-0">
-                                                <p class="font-label-md text-label-md text-on-surface font-semibold truncate">
-                                                    {{ $item['pegawai'] }}
-                                                </p>
-                                                <p class="font-label-sm text-[11px] text-on-surface-variant font-tabular-data">
-                                                    NIP. {{ $item['nip'] }}
-                                                </p>
-                                                <p class="mt-0.5 font-body-sm text-xs text-on-surface-variant">
-                                                    {{ $item['detail'] }}
-                                                </p>
-                                            </div>
-                                            <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[11px] font-semibold {{ $isUrgent ? 'bg-error text-on-error' : 'bg-surface-container-high text-on-surface-variant' }}">
-                                                {{ $item['sisa_hari'] <= 0 ? 'Hari ini' : 'H-' . $item['sisa_hari'] }}
-                                            </span>
-                                        </a>
-                                    @empty
-                                        <div class="py-8 px-4 text-center flex flex-col items-center gap-1">
-                                            <span class="material-symbols-outlined text-secondary text-[28px]">check_circle</span>
-                                            <span class="font-label-md text-on-surface font-medium">Tidak ada jatuh tempo mendekat</span>
-                                            <span class="font-body-sm text-xs text-on-surface-variant">Semua kontrak, KGB, dan KP dalam batas aman.</span>
+                            <!-- TAB 1: APPROVAL & TUGAS -->
+                            <div id="notif-tab-approval" class="notif-tab-panel max-h-80 overflow-y-auto divide-y divide-outline-variant/20">
+                                @forelse($notif['approval_items'] as $item)
+                                    <a href="{{ $item['url'] }}" class="flex items-start gap-3 p-3.5 hover:bg-surface-container-high/60 transition-colors">
+                                        <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $toneClasses[$item['tone']] ?? $toneClasses['primary'] }}">
+                                            {{ $item['badge'] }}
+                                        </span>
+                                        <div class="flex-1 min-w-0">
+                                            <p class="font-label-md text-label-md text-on-surface font-semibold leading-snug">
+                                                {{ $item['title'] }}
+                                            </p>
+                                            <p class="mt-0.5 font-body-sm text-xs text-on-surface-variant">
+                                                {{ $item['subtitle'] }}
+                                            </p>
                                         </div>
-                                    @endforelse
-                                </div>
+                                        <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[10px] font-semibold bg-surface-container-high text-on-surface-variant">
+                                            {{ $item['time_tag'] }}
+                                        </span>
+                                    </a>
+                                @empty
+                                    <div class="py-8 px-4 text-center flex flex-col items-center gap-1">
+                                        <span class="material-symbols-outlined text-secondary text-[28px]">task_alt</span>
+                                        <span class="font-label-md text-on-surface font-medium">Tidak ada antrean approval / verifikasi</span>
+                                        <span class="font-body-sm text-xs text-on-surface-variant">Semua tugas verifikasi Anda telah tertangani.</span>
+                                    </div>
+                                @endforelse
+                            </div>
 
-                                <!-- Footer Dropdown -->
-                                <div class="px-4 py-2.5 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between text-xs">
-                                    <a href="{{ route('monitoring.kontrak.index') }}" class="font-label-md text-primary font-semibold hover:underline">Kontrak</a>
-                                    <a href="{{ route('monitoring.kgb.index') }}" class="font-label-md text-primary font-semibold hover:underline">Semua KGB</a>
-                                    <a href="{{ route('monitoring.kp.index') }}" class="font-label-md text-primary font-semibold hover:underline">Semua KP</a>
-                                </div>
+                            <!-- TAB 2: JATUH TEMPO & TARGET JP -->
+                            <div id="notif-tab-tempo" class="notif-tab-panel hidden max-h-80 overflow-y-auto divide-y divide-outline-variant/20">
+                                @forelse($notif['tempo_items'] as $item)
+                                    <a href="{{ $item['url'] }}" class="flex items-start gap-3 p-3.5 hover:bg-surface-container-high/60 transition-colors">
+                                        <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $toneClasses[$item['tone']] ?? $toneClasses['warning'] }}">
+                                            {{ $item['badge'] }}
+                                        </span>
+                                        <div class="flex-1 min-w-0">
+                                            <p class="font-label-md text-label-md text-on-surface font-semibold truncate">
+                                                {{ $item['title'] }}
+                                            </p>
+                                            <p class="mt-0.5 font-body-sm text-xs text-on-surface-variant">
+                                                {{ $item['subtitle'] }}
+                                            </p>
+                                        </div>
+                                        <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[10px] font-semibold {{ ($item['tone'] === 'danger') ? 'bg-error text-on-error' : 'bg-surface-container-high text-on-surface-variant' }}">
+                                            {{ $item['time_tag'] }}
+                                        </span>
+                                    </a>
+                                @empty
+                                    <div class="py-8 px-4 text-center flex flex-col items-center gap-1">
+                                        <span class="material-symbols-outlined text-secondary text-[28px]">verified</span>
+                                        <span class="font-label-md text-on-surface font-medium">Tidak ada jatuh tempo mendekat</span>
+                                        <span class="font-body-sm text-xs text-on-surface-variant">Kontrak, KGB, KP, dan target 20 JP dalam batas aman.</span>
+                                    </div>
+                                @endforelse
+                            </div>
+
+                            <!-- TAB 3: INFO & STATUS -->
+                            <div id="notif-tab-info" class="notif-tab-panel hidden max-h-80 overflow-y-auto divide-y divide-outline-variant/20">
+                                @forelse($notif['info_items'] as $item)
+                                    <a href="{{ $item['url'] }}" class="flex items-start gap-3 p-3.5 hover:bg-surface-container-high/60 transition-colors">
+                                        <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $toneClasses[$item['tone']] ?? $toneClasses['info'] }}">
+                                            {{ $item['badge'] }}
+                                        </span>
+                                        <div class="flex-1 min-w-0">
+                                            <p class="font-label-md text-label-md text-on-surface font-semibold leading-snug">
+                                                {{ $item['title'] }}
+                                            </p>
+                                            <p class="mt-0.5 font-body-sm text-xs text-on-surface-variant">
+                                                {{ $item['subtitle'] }}
+                                            </p>
+                                        </div>
+                                        <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[10px] font-semibold bg-surface-container-high text-on-surface-variant">
+                                            {{ $item['time_tag'] }}
+                                        </span>
+                                    </a>
+                                @empty
+                                    <div class="py-8 px-4 text-center flex flex-col items-center gap-1">
+                                        <span class="material-symbols-outlined text-secondary text-[28px]">notifications_paused</span>
+                                        <span class="font-label-md text-on-surface font-medium">Belum ada pembaruan baru</span>
+                                        <span class="font-body-sm text-xs text-on-surface-variant">Pembaruan status dokumen, SPPD, dan slip akan tampil di sini.</span>
+                                    </div>
+                                @endforelse
+                            </div>
+
+                            <!-- Footer Dropdown -->
+                            <div class="px-4 py-2.5 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between text-xs">
+                                @if(!empty($canAccessApproval) && $canAccessApproval)
+                                    <a href="{{ route('approval.index') }}" class="font-label-md text-primary font-semibold hover:underline">Pusat Approval</a>
+                                @else
+                                    <a href="{{ route('cuti-presensi.index') }}" class="font-label-md text-primary font-semibold hover:underline">Cuti & Presensi</a>
+                                @endif
+                                <a href="{{ route('pengembangan.jp.index') }}" class="font-label-md text-primary font-semibold hover:underline">Logbook 20 JP</a>
+                                @if($userRole === 'Pegawai')
+                                    <a href="{{ route('penghasilan.slip-saya') }}" class="font-label-md text-primary font-semibold hover:underline">Slip TPP</a>
+                                @else
+                                    <a href="{{ route('monitoring.kgb.index') }}" class="font-label-md text-primary font-semibold hover:underline">Monitoring SDM</a>
+                                @endif
                             </div>
                         </div>
-                    @endif
+                    </div>
 
                     <div class="h-6 w-px bg-outline-variant"></div>
 
@@ -630,6 +705,22 @@
             const dropdown = document.getElementById('notification-dropdown');
             if (dropdown) {
                 dropdown.classList.toggle('hidden');
+            }
+        }
+
+        function switchNotifTab(tabId) {
+            document.querySelectorAll('.notif-tab-panel').forEach(el => el.classList.add('hidden'));
+            const target = document.getElementById(tabId);
+            if (target) target.classList.remove('hidden');
+
+            document.querySelectorAll('.notif-tab-btn').forEach(btn => {
+                btn.classList.remove('bg-primary-container/15', 'text-primary', 'font-semibold');
+                btn.classList.add('text-on-surface-variant');
+            });
+            const activeBtn = document.getElementById('btn-' + tabId);
+            if (activeBtn) {
+                activeBtn.classList.add('bg-primary-container/15', 'text-primary', 'font-semibold');
+                activeBtn.classList.remove('text-on-surface-variant');
             }
         }
 

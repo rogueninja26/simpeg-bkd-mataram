@@ -134,6 +134,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [CutiPresensiController::class, 'index'])->name('index');
         Route::post('/ajukan', [CutiPresensiController::class, 'store'])->name('store');
         Route::get('/{id}/cetak', [CutiPresensiController::class, 'cetak'])->name('cetak');
+        Route::delete('/{id}', [CutiPresensiController::class, 'destroy'])->name('destroy');
 
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
             Route::post('/approval/{id}', [CutiPresensiController::class, 'prosesApproval'])->name('approval');
@@ -153,6 +154,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/', [SppdController::class, 'store'])->name('store');
             Route::get('/{sppd}/edit', [SppdController::class, 'edit'])->name('edit');
             Route::put('/{sppd}', [SppdController::class, 'update'])->name('update');
+        });
+
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pegawai')->group(function () {
             Route::delete('/{sppd}', [SppdController::class, 'destroy'])->name('destroy');
         });
 

@@ -5,7 +5,7 @@ namespace App\Providers;
 use App\Models\ApprovalStep;
 use App\Models\PegawaiHierarkiAtasan;
 use App\Models\PejabatStrukturalBkd;
-use App\Services\MonitoringAlertService;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
@@ -31,30 +31,21 @@ class AppServiceProvider extends ServiceProvider
     public function boot()
     {
         View::composer('layouts.app', function ($view) {
-            $roleName = Auth::user()->role->nama_role ?? '';
+            $user = Auth::user();
+            $roleName = $user->role->nama_role ?? '';
 
-            // 1. Data Alert Monitoring Kontrak, KGB & KP (Existing)
-            if (Auth::check() && in_array($roleName, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan'])) {
-                $monitoringAlerts = MonitoringAlertService::getAlerts();
-            } else {
-                $monitoringAlerts = [
-                    'total'   => 0,
-                    'kontrak' => 0,
-                    'kgb'     => 0,
-                    'kp'      => 0,
-                    'items'   => collect(),
-                ];
-            }
+            // 1. Pusat Notifikasi Cerdas Lintas Modul (Semua Role)
+            $smartNotifications = NotificationService::getForUser($user);
+            $monitoringAlerts   = $smartNotifications['monitoring'];
 
-            // 2. Data Hak Akses & Badge Counter Pusat Approval (Baru)
+            // 2. Data Hak Akses & Badge Counter Pusat Approval
             $canAccessApproval = false;
             $activeApprovalCount = 0;
 
-            if (Auth::check() && Schema::hasTable('approval_steps')) {
-                $user = Auth::user();
+            if ($user && Schema::hasTable('approval_steps')) {
                 $pegawaiId = $user->pegawai_id ?? null;
 
-                if (in_array($roleName, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan'])) {
+                if (in_array($roleName, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan'], true)) {
                     $canAccessApproval = true;
                 }
 
@@ -84,6 +75,7 @@ class AppServiceProvider extends ServiceProvider
             }
 
             $view->with([
+                'smartNotifications'  => $smartNotifications,
                 'monitoringAlerts'    => $monitoringAlerts,
                 'canAccessApproval'   => $canAccessApproval,
                 'activeApprovalCount' => $activeApprovalCount,
