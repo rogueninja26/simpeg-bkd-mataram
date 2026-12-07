@@ -27,6 +27,19 @@
         @endif
     </div>
 
+    {{-- Alert Notifikasi --}}
+    @if(session('success'))
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
+            {{ session('success') }}
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
+            {{ session('error') }}
+        </div>
+    @endif
+
     {{-- KPI Cards --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-surface-container-lowest rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center gap-4">
@@ -133,6 +146,10 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($sppdList as $item)
+                        @php
+                            $statusApprovalSppd = optional($item->approvalDokumen)->status;
+                            $bisaHapusSppd = $canManage || ($roleName === 'Pegawai' && $statusApprovalSppd !== 'DISETUJUI');
+                        @endphp
                         <tr class="hover:bg-slate-50/70 transition">
                             <td class="px-4 py-3.5 align-top">
                                 <div class="font-semibold text-slate-900">{{ $item->nomor_st }}</div>
@@ -214,6 +231,18 @@
                                            class="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50" title="Edit">
                                             <span class="material-symbols-outlined text-[19px]">edit</span>
                                         </a>
+                                    @endif
+                                    @if($bisaHapusSppd)
+                                        <form action="{{ route('sppd.destroy', $item->id) }}" method="POST" class="inline-block"
+                                              onsubmit="return confirm('Hapus SPT/SPPD nomor {{ $item->nomor_st }}? Data peserta dan riwayat approval terkait akan ikut terhapus.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition"
+                                                    title="Hapus Perjalanan Dinas">
+                                                <span class="material-symbols-outlined text-[19px]">delete</span>
+                                            </button>
+                                        </form>
                                     @endif
                                 </div>
                             </td>

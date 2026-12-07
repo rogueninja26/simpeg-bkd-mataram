@@ -517,21 +517,25 @@ class ModelDkController extends Controller
 
     public function destroy($id)
     {
-        if (!$this->canModify()) {
-            abort(403);
+        if ($this->getNormalizedRole() !== 'superadmin') {
+            abort(403, 'Hanya SuperAdmin yang diizinkan menghapus data Model DK.');
         }
 
-        $pengajuan = PengajuanModelDk::findOrFail($id);
-        if ($pengajuan->file_bukti_path) {
-            Storage::disk('public')->delete($pengajuan->file_bukti_path);
-        }
+        DB::transaction(function () use ($id) {
+            $pengajuan = PengajuanModelDk::findOrFail($id);
 
-        ApprovalDokumen::where('modul', 'MODEL_DK')
-            ->where('referensi_id', $pengajuan->id)
-            ->whereIn('status', ['MENUNGGU', 'DIPROSES'])
-            ->delete();
+            if ($pengajuan->file_bukti_path) {
+                Storage::disk('public')->delete($pengajuan->file_bukti_path);
+            }
 
-        $pengajuan->delete();
+            $pengajuan->details()->delete();
+
+            ApprovalDokumen::where('modul', 'MODEL_DK')
+                ->where('referensi_id', $pengajuan->id)
+                ->delete();
+
+            $pengajuan->delete();
+        });
 
         return back()->with('success', 'Data pengajuan Model DK berhasil dihapus.');
     }

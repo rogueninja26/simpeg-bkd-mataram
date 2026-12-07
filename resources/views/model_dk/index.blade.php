@@ -80,6 +80,7 @@
     $normalizedRole = strtolower(str_replace([' ', '_'], '', is_string($rawRole) ? $rawRole : ''));
     $canEdit = in_array($normalizedRole, ['superadmin', 'operatorkepegawaian', 'pegawai']);
     $isAdminOrOp = in_array($normalizedRole, ['superadmin', 'operatorkepegawaian']);
+    $isSuperAdmin = ($normalizedRole === 'superadmin');
     $isPimpinan = ($normalizedRole === 'pimpinan');
 @endphp
 
@@ -254,6 +255,19 @@
                             <button type="button" onclick='openEditModal(@json($row), @json($row->details))' class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-medium">
                                 Edit
                             </button>
+                            @endif
+
+                            @if($isSuperAdmin)
+                            <form action="{{ route('model-dk.destroy', $row->id) }}" method="POST" class="inline-block"
+                                  onsubmit="return confirm('Yakin ingin menghapus permanen Model DK tahun {{ $row->tahun_berlaku }} milik {{ $row->snapshot_pegawai_json['nama_lengkap'] ?? ($row->pegawai->nama_lengkap ?? '') }}? Riwayat approval terkait juga akan dihapus.');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit"
+                                        class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-medium transition inline-flex items-center gap-1"
+                                        title="Hapus Model DK">
+                                    Hapus
+                                </button>
+                            </form>
                             @endif
                         </td>
                     </tr>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreSppdRequest;
+use App\Models\ApprovalDokumen;
 use App\Models\Pegawai;
 use App\Models\SuratTugasSppd;
 use App\Services\ApprovalRoutingService;
@@ -165,9 +166,27 @@ class SppdController extends Controller
 
     public function destroy(Request $request, SuratTugasSppd $sppd)
     {
-        $this->authorizeOperator();
+        $user = auth()->user();
+        $role = optional($user->role)->nama_role;
+
+        abort_unless(in_array($role, ['SuperAdmin', 'Operator_Kepegawaian', 'Pegawai'], true), 403);
+
+        if ($role === 'Pegawai') {
+            $this->authorizeView($sppd);
+
+            $statusApproval = optional($sppd->approvalDokumen)->status;
+            if ($statusApproval === 'DISETUJUI') {
+                return back()->with('error', 'SPT/SPPD yang sudah disetujui TTE tidak dapat dihapus oleh Pegawai.');
+            }
+        }
+
+        $sppdId = $sppd->id;
 
         $this->sppdService->deleteSppd($sppd, auth()->id(), $request->ip());
+
+        ApprovalDokumen::whereIn('modul', ['SPPD', 'SPPD_LUAR', 'SPPD_DALAM'])
+            ->where('referensi_id', $sppdId)
+            ->delete();
 
         return redirect()
             ->route('sppd.index')
