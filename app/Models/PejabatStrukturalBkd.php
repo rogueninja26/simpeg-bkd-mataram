@@ -19,4 +19,9 @@ class PejabatStrukturalBkd extends Model
     {
         return $this->belongsTo(Pegawai::class, 'pegawai_id');
     }
+
+    public static function getByKode(string $kodePosisi): ?self
+    {
+        return static::with('pegawai')->where('kode_posisi', $kodePosisi)->first();
+    }
 }

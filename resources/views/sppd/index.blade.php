@@ -12,9 +12,9 @@
     {{-- Header --}}
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Perjalanan Dinas (SPT & SPPD)</h1>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Perjalanan Dinas (SPT &amp; SPPD)</h1>
             <p class="text-sm text-slate-500 mt-1">
-                Manajemen Surat Perintah Tugas, SPPD kolektif, dan sinkronisasi otomatis ke rekap dinas luar bulanan.
+                Manajemen Surat Tugas, SPPD kolektif, dan sinkronisasi otomatis ke rekap dinas luar bulanan.
             </p>
         </div>
 
@@ -86,7 +86,7 @@
     {{-- Filter Bar --}}
     <form method="GET" action="{{ route('sppd.index') }}"
           class="bg-surface-container-lowest rounded-2xl p-4 border border-slate-200/80 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3">
-        <div class="md:col-span-5 relative">
+        <div class="md:col-span-4 relative">
             <span class="material-symbols-outlined text-slate-400 text-[20px] absolute left-3 top-2.5">search</span>
             <input type="text" name="q" value="{{ request('q') }}"
                    placeholder="Cari No. ST, SPPD, lokasi tujuan, atau nama/NIP pegawai..."
@@ -94,21 +94,31 @@
         </div>
 
         <div class="md:col-span-3">
+            <select name="jenis_dokumen"
+                    class="w-full py-2 px-3 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/30">
+                <option value="">Semua Jenis Dokumen</option>
+                <option value="HANYA_ST" {{ request('jenis_dokumen') === 'HANYA_ST' ? 'selected' : '' }}>Hanya Surat Tugas (ST)</option>
+                <option value="ST_DAN_SPPD_BKD" {{ request('jenis_dokumen') === 'ST_DAN_SPPD_BKD' ? 'selected' : '' }}>Surat Tugas + SPPD BKD</option>
+                <option value="ST_BIAYA_LUAR" {{ request('jenis_dokumen') === 'ST_BIAYA_LUAR' ? 'selected' : '' }}>ST — Anggaran Luar OPD</option>
+            </select>
+        </div>
+
+        <div class="md:col-span-2">
             <select name="kategori_tujuan"
                     class="w-full py-2 px-3 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/30">
-                <option value="">Semua Kategori Tujuan</option>
+                <option value="">Semua Kategori</option>
                 <option value="Dalam_Kota" {{ request('kategori_tujuan') === 'Dalam_Kota' ? 'selected' : '' }}>Dalam Kota</option>
                 <option value="Luar_Daerah" {{ request('kategori_tujuan') === 'Luar_Daerah' ? 'selected' : '' }}>Luar Daerah</option>
             </select>
         </div>
 
-        <div class="md:col-span-2">
+        <div class="md:col-span-1">
             <select name="bulan"
                     class="w-full py-2 px-3 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/30">
-                <option value="">Semua Bulan</option>
+                <option value="">Bln</option>
                 @for($m = 1; $m <= 12; $m++)
                     <option value="{{ $m }}" {{ (int) request('bulan') === $m ? 'selected' : '' }}>
-                        {{ \Carbon\Carbon::create()->month($m)->translatedFormat('F') }}
+                        {{ \Carbon\Carbon::create()->month($m)->translatedFormat('M') }}
                     </option>
                 @endfor
             </select>
@@ -120,7 +130,7 @@
                 <span class="material-symbols-outlined text-[18px]">filter_list</span>
                 Filter
             </button>
-            @if(request()->hasAny(['q', 'kategori_tujuan', 'bulan', 'tahun']))
+            @if(request()->hasAny(['q', 'jenis_dokumen', 'kategori_tujuan', 'bulan', 'tahun']))
                 <a href="{{ route('sppd.index') }}"
                    class="inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50"
                    title="Reset Filter">
@@ -137,7 +147,7 @@
                 <thead class="bg-slate-50/80 text-slate-600 font-semibold text-xs uppercase tracking-wider">
                     <tr>
                         <th class="px-4 py-3.5 text-left">Nomor ST / SPPD</th>
-                        <th class="px-4 py-3.5 text-left">Tujuan & Maksud</th>
+                        <th class="px-4 py-3.5 text-left">Tujuan &amp; Maksud</th>
                         <th class="px-4 py-3.5 text-left">Jadwal</th>
                         <th class="px-4 py-3.5 text-left">Tim Peserta</th>
                         <th class="px-4 py-3.5 text-center">Berkas</th>
@@ -149,12 +159,16 @@
                         @php
                             $statusApprovalSppd = optional($item->approvalDokumen)->status;
                             $bisaHapusSppd = $canManage || ($roleName === 'Pegawai' && $statusApprovalSppd !== 'DISETUJUI');
+                            $isBiayaLuar = str_contains(strtolower((string) $item->sumber_anggaran), 'luar');
+                            $labelSppd = $item->nomor_sppd
+                                ? 'SPPD: ' . $item->nomor_sppd
+                                : ($isBiayaLuar ? 'Hanya ST (Biaya Luar OPD)' : 'Hanya ST (Tanpa SPPD)');
                         @endphp
                         <tr class="hover:bg-slate-50/70 transition">
                             <td class="px-4 py-3.5 align-top">
                                 <div class="font-semibold text-slate-900">{{ $item->nomor_st }}</div>
                                 <div class="text-xs text-slate-500 mt-0.5">
-                                    SPPD: {{ $item->nomor_sppd ?: 'Belum bernomor' }}
+                                    {{ $labelSppd }}
                                 </div>
                                 <span class="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium
                                     {{ $item->kategori_tujuan === 'Luar_Daerah' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800' }}">

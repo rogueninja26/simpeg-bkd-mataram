@@ -23,6 +23,7 @@ use App\Http\Controllers\KonfigurasiApprovalController;
 use App\Http\Controllers\UnifiedApprovalController;
 use App\Http\Controllers\TugasBelajarController;
 use App\Http\Controllers\PelatihanJpController;
+use App\Http\Controllers\RiwayatPendidikanController;
 
 // Arahkan halaman utama (/) langsung ke /login
 Route::get('/', function () {
@@ -43,7 +44,7 @@ Route::get('/verifikasi-dokumen/{qrToken}', [UnifiedApprovalController::class, '
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
-    // Rute /dashboard otomatis mengarahkan ke dashboard sesuai role pengguna
+    // Rute /dashboard otomatis mengarahkan ke halaman utama sesuai role pengguna
     Route::get('/dashboard', function () {
         $role = Auth::user()->role->nama_role ?? '';
 
@@ -54,11 +55,19 @@ Route::middleware('auth')->group(function () {
         } elseif ($role === 'Pimpinan') {
             return redirect()->route('pimpinan.dashboard');
         } elseif ($role === 'Pegawai') {
-            return redirect()->route('pegawai.dashboard');
+            return redirect()->route('pegawai.profil-saya');
         }
 
         return "Selamat datang! Role Anda belum diatur. <form action='/logout' method='POST'>".csrf_field()."<button type='submit'>Logout</button></form>";
     })->name('dashboard');
+
+    // Ekspor & Cetak Matriks Bezetting dengan Otorisasi Password & QR TTE (SuperAdmin, Operator_Kepegawaian, Pimpinan)
+    Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
+        Route::match(['get', 'post'], '/dashboard/bezetting/export', [DashboardController::class, 'exportBezetting'])
+            ->name('dashboard.bezetting.export');
+        Route::post('/dashboard/bezetting/cetak', [DashboardController::class, 'cetakBezetting'])
+            ->name('dashboard.bezetting.cetak');
+    });
 
     // Area SuperAdmin
     Route::middleware('role:SuperAdmin')->prefix('admin')->group(function () {
@@ -75,14 +84,25 @@ Route::middleware('auth')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('pimpinan.dashboard');
     });
 
-    // Area Pegawai (Mandiri)
+    // Area Pegawai (Mandiri) — langsung arahkan ke Profil & e-File Saya
     Route::middleware('role:Pegawai')->prefix('pegawai')->group(function () {
-        Route::get('/dashboard', [DashboardController::class, 'index'])->name('pegawai.dashboard');
+        Route::get('/dashboard', function () {
+            return redirect()->route('pegawai.profil-saya');
+        })->name('pegawai.dashboard');
+    });
+
+    // Layanan Mandiri Profil & e-File Saya (Untuk Semua Akun yang Terhubung ke Data Pegawai)
+    Route::prefix('profil-saya')->name('pegawai.profil-saya')->group(function () {
+        Route::get('/', [PegawaiController::class, 'profilSaya']);
+        Route::put('/', [PegawaiController::class, 'updateProfilSaya'])->name('.update');
+        Route::post('/efile', [PegawaiController::class, 'uploadEfileSaya'])->name('.efile.upload');
+        Route::delete('/efile/{id}', [PegawaiController::class, 'destroyEfileSaya'])->name('.efile.destroy');
     });
 
     // Modul Pengelolaan Data Induk & e-File (Akses Multi-Role selain Pegawai biasa)
     Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
         Route::get('/data-pegawai', [PegawaiController::class, 'index'])->name('pegawai.index');
+        Route::get('/data-pegawai/export/rekap-master', [PegawaiController::class, 'exportRekapMaster'])->name('pegawai.export-rekap-master');
         Route::delete('/data-pegawai/{id}/archive', [PegawaiController::class, 'archive'])->name('pegawai.archive');
     });
 
@@ -258,6 +278,13 @@ Route::middleware('auth')->group(function () {
                 Route::put('/pola-kerja/{id}', [MasterOrganisasiController::class, 'updatePolaKerja'])->name('pola-kerja.update');
                 Route::delete('/pola-kerja/{id}', [MasterOrganisasiController::class, 'destroyPolaKerja'])->name('pola-kerja.destroy');
             });
+
+            // Master Referensi Pendidikan (Kampus & Jurusan - public/data/pendidikan.json)
+            Route::prefix('pendidikan')->name('pendidikan.')->group(function () {
+                Route::get('/', [RiwayatPendidikanController::class, 'masterIndex'])->name('index');
+                Route::post('/', [RiwayatPendidikanController::class, 'storeMasterItem'])->name('store');
+                Route::delete('/', [RiwayatPendidikanController::class, 'destroyMasterItem'])->name('destroy');
+            });
         });
 
     // 9. Modul Daftar Keluarga (Model DK)
@@ -305,7 +332,7 @@ Route::middleware('auth')->group(function () {
             Route::delete('/{hariLibur}', [HariLiburController::class, 'destroy'])->name('destroy');
         });
 
-    // 13. Modul Pengembangan Kompetensi: Tugas Belajar, Pencantuman Gelar & Pelatihan 20 JP
+    // 13. Modul Pengembangan Kompetensi: Tugas Belajar, Pencantuman Gelar, Pelatihan 20 JP & Riwayat Pendidikan
     Route::prefix('pengembangan-kompetensi')->name('pengembangan.')->group(function () {
         // 13.1 Tugas Belajar & Pencantuman Gelar
         Route::get('/tugas-belajar', [TugasBelajarController::class, 'index'])->name('tubel.index');
@@ -320,13 +347,22 @@ Route::middleware('auth')->group(function () {
 
         // 13.2 Rekapitulasi Pelatihan & Logbook 20 JP ASN (IP ASN)
         Route::get('/pelatihan-jp', [PelatihanJpController::class, 'index'])->name('jp.index');
-        Route::get('/pelatihan-jp/cetak-nominatif', [PelatihanJpController::class, 'cetakNominatif'])->name('jp.cetak_nominatif');
         Route::post('/pelatihan-jp', [PelatihanJpController::class, 'store'])->name('jp.store');
         Route::delete('/pelatihan-jp/{id}', [PelatihanJpController::class, 'destroy'])->name('jp.destroy');
+
+        Route::middleware('role:SuperAdmin,Operator_Kepegawaian,Pimpinan')->group(function () {
+            Route::get('/pelatihan-jp/cetak-nominatif', [PelatihanJpController::class, 'cetakNominatif'])->name('jp.cetak_nominatif');
+        });
 
         Route::middleware('role:SuperAdmin,Operator_Kepegawaian')->group(function () {
             Route::patch('/pelatihan-jp/{id}/verifikasi', [PelatihanJpController::class, 'verifikasi'])->name('jp.verifikasi');
         });
+
+        // 13.3 Riwayat Pendidikan Pegawai (IP ASN)
+        Route::get('/riwayat-pendidikan', [RiwayatPendidikanController::class, 'index'])->name('pendidikan.index');
+        Route::post('/riwayat-pendidikan', [RiwayatPendidikanController::class, 'store'])->name('pendidikan.store');
+        Route::put('/riwayat-pendidikan/{id}', [RiwayatPendidikanController::class, 'update'])->name('pendidikan.update');
+        Route::delete('/riwayat-pendidikan/{id}', [RiwayatPendidikanController::class, 'destroy'])->name('pendidikan.destroy');
     });
 
 });

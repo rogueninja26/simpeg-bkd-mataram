@@ -9,7 +9,9 @@ use App\Models\RiwayatTugasBelajar;
 use App\Services\TugasBelajarService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Exception;
 
 class TugasBelajarController extends Controller
@@ -19,6 +21,27 @@ class TugasBelajarController extends Controller
     public function __construct(TugasBelajarService $tubelService)
     {
         $this->tubelService = $tubelService;
+    }
+
+    private function loadMasterPendidikan(): array
+    {
+        $path = public_path('data/pendidikan.json');
+        $default = [
+            'institusi' => [],
+            'jurusan'   => [
+                'SMA/SMK'      => [],
+                'DIPLOMA'      => [],
+                'SARJANA'      => [],
+                'PASCASARJANA' => [],
+            ],
+        ];
+
+        if (!File::exists($path)) {
+            return $default;
+        }
+
+        $decoded = json_decode(File::get($path), true);
+        return is_array($decoded) ? array_merge($default, $decoded) : $default;
     }
 
     public function index(Request $request)
@@ -61,7 +84,17 @@ class TugasBelajarController extends Controller
             ->orderBy('nama_lengkap')
             ->get();
 
-        return view('pengembangan.tugas_belajar.index', compact('daftarTubel', 'statistik', 'pegawaiList'));
+        $masterPendidikan = $this->loadMasterPendidikan();
+        $masterInstitusi  = $masterPendidikan['institusi'] ?? [];
+        $masterJurusan    = $masterPendidikan['jurusan'] ?? [];
+
+        return view('pengembangan.tugas_belajar.index', compact(
+            'daftarTubel',
+            'statistik',
+            'pegawaiList',
+            'masterInstitusi',
+            'masterJurusan'
+        ));
     }
 
     /**
@@ -104,20 +137,45 @@ class TugasBelajarController extends Controller
 
     public function terbitkanSk(Request $request, $id)
     {
-        $tubel = RiwayatTugasBelajar::findOrFail($id);
+        $tubel = RiwayatTugasBelajar::with('pegawai')->findOrFail($id);
 
         $validated = $request->validate([
             'nomor_sk_tubel'   => 'required|string|max:100',
             'tanggal_sk_tubel' => 'required|date',
+            'file_sk_tubel'    => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ], [
+            'file_sk_tubel.mimes' => 'File scan SK harus berformat PDF, JPG, JPEG, atau PNG.',
+            'file_sk_tubel.max'   => 'Ukuran file scan SK maksimal 5 MB.',
         ]);
 
-        $tubel->update([
+        $updateData = [
             'nomor_sk_tubel'   => $validated['nomor_sk_tubel'],
             'tanggal_sk_tubel' => $validated['tanggal_sk_tubel'],
             'status_tubel'     => 'AKTIF_KULIAH',
-        ]);
+        ];
 
-        return back()->with('success', 'SK Tugas Belajar berhasil dicatat dan status studi diubah menjadi Aktif Kuliah.');
+        if ($request->hasFile('file_sk_tubel')) {
+            $nipFolder = optional($tubel->pegawai)->nomor_induk
+                ?? optional($tubel->pegawai)->nip_baru
+                ?? optional($tubel->pegawai)->nip
+                ?? 'umum';
+
+            if (!empty($tubel->file_sk_path) && Storage::disk('public')->exists($tubel->file_sk_path)) {
+                Storage::disk('public')->delete($tubel->file_sk_path);
+            }
+
+            $storedPath = $request->file('file_sk_tubel')->store("efile/{$nipFolder}/tugas_belajar", 'public');
+
+            if (Schema::hasColumn('riwayat_tugas_belajar', 'file_sk_path')) {
+                $updateData['file_sk_path'] = $storedPath;
+            } elseif (Schema::hasColumn('riwayat_tugas_belajar', 'file_sk_tubel_path')) {
+                $updateData['file_sk_tubel_path'] = $storedPath;
+            }
+        }
+
+        $tubel->update($updateData);
+
+        return back()->with('success', 'Nomor SK Tugas Belajar (BKPSDM / Sekda) & scan dokumen berhasil dicatat.');
     }
 
     public function pencantumanGelar(Request $request, $id)

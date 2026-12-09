@@ -14,8 +14,8 @@
         }
 
         body {
-            font-family: 'Times New Roman', Times, serif;
-            font-size: 10.5pt;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 10pt;
             color: #000;
             margin: 0;
             padding: 16px;
@@ -44,19 +44,19 @@
 
         .kop h3 {
             margin: 0;
-            font-size: 12.5pt;
+            font-size: 12pt;
             font-weight: bold;
         }
 
         .kop h2 {
             margin: 2px 0;
-            font-size: 14.5pt;
+            font-size: 14pt;
             font-weight: bold;
         }
 
         .kop p {
             margin: 1px 0 0 0;
-            font-size: 9pt;
+            font-size: 8.5pt;
         }
 
         .judul {
@@ -66,15 +66,15 @@
 
         .judul u {
             font-weight: bold;
-            font-size: 12pt;
-            letter-spacing: 0.5px;
+            font-size: 11.5pt;
+            letter-spacing: 0.4px;
         }
 
         table.form-cuti {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 8px;
-            font-size: 10pt;
+            font-size: 9.5pt;
         }
 
         table.form-cuti th,
@@ -98,15 +98,17 @@
             text-align: center;
             line-height: 12px;
             font-weight: bold;
-            font-size: 9pt;
+            font-size: 8.5pt;
             margin-right: 4px;
         }
 
-        .qr-tte-wrap {
-            margin: 5px 0;
+        .tte-block {
             display: flex;
+            flex-direction: column;
             align-items: center;
-            gap: 8px;
+            justify-content: center;
+            gap: 4px;
+            margin: 4px 0;
         }
 
         .qr-box {
@@ -117,15 +119,31 @@
             line-height: 0;
         }
 
-        .qr-meta {
-            font-family: 'Courier New', Courier, monospace;
+        .tte-caption {
             font-size: 7.5pt;
-            line-height: 1.25;
-            text-align: left;
+            color: #334155;
+            line-height: 1.2;
+        }
+
+        .tte-timestamp {
+            font-size: 8pt;
+            color: #1e293b;
+            margin-top: 6px;
+        }
+
+        .footer-wrapper {
+            margin-top: 12px;
+        }
+
+        .bsre-above-line {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 8pt;
+            font-style: italic;
+            color: #000;
+            margin-bottom: 4px;
         }
 
         .print-footer {
-            margin-top: 12px;
             padding-top: 6px;
             border-top: 1px dashed #64748b;
             font-family: Arial, Helvetica, sans-serif;
@@ -147,7 +165,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-family: sans-serif;
+            font-family: Arial, Helvetica, sans-serif;
             font-size: 13px;
         }
 
@@ -189,21 +207,27 @@
 
     $apr = $cuti->approvalDokumen;
     $isSigned = $apr && $apr->status === 'DISETUJUI' && $apr->qr_token;
-    $verifyUrl = $isSigned ? route('approval.verify-qr', $apr->qr_token) : null;
 
-    // Ambil step paraf terakhir sebelum TTD Final (Atasan Langsung / Eselon IV / Eselon III)
+    // URL validitas dokumen yang dituju saat QR Code di-scan
+    $qrValidityUrl = ($apr && $apr->qr_token)
+        ? route('approval.verify-qr', $apr->qr_token)
+        : null;
+
+    // Step paraf terakhir sebelum TTD Final (Atasan Langsung / Eselon IV / Eselon III)
     $approvedParafSteps = $apr ? $apr->steps->where('status', 'APPROVED')->where('tipe_aksi', 'PARAF') : collect();
     $lastParafStep = $approvedParafSteps->last();
     $atasanParaf = $lastParafStep ? $lastParafStep->approver : $cuti->atasan;
 
-    // Pejabat Penandatangan Akhir
+    // Pejabat Penandatangan Akhir & Timestamp TTE
     $finalSigner = $isSigned ? $apr->finalSigner : null;
     $signerNama = optional($finalSigner)->nama_lengkap ?? '....................................................';
-    $signerNip = optional($finalSigner)->nomor_induk ?? '........................................';
     $prefixAtasNama = $isSigned ? ($apr->prefix_atas_nama ?? null) : null;
     $jabatanAkhir = !empty($prefixAtasNama)
         ? 'Sekretaris Badan Keuangan Daerah,'
         : 'Kepala Badan Keuangan Daerah Kota Mataram,';
+    $waktuTandaTangan = ($isSigned && $apr->final_signed_at)
+        ? Carbon\Carbon::parse($apr->final_signed_at)->timezone('Asia/Makassar')->translatedFormat('d F Y, H:i:s') . ' WITA'
+        : null;
 
     // Identitas Pencetak & Waktu Cetak WITA
     $userCetak = auth()->user();
@@ -214,7 +238,7 @@
 
     <div class="no-print-bar">
         <div>
-            <strong>Format Legal Portrait (8,5" × 14")</strong> — Formulir Permintaan &amp; Pemberian Cuti / Izin ASN
+            <strong>Format Legal Portrait (8,5" &times; 14")</strong> — Formulir Permintaan &amp; Pemberian Cuti / Izin ASN
         </div>
         <button type="button" onclick="window.print()" class="btn-print">Cetak / Simpan PDF (Legal)</button>
     </div>
@@ -227,13 +251,9 @@
                 <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
             </div>
 
-            <div style="text-align:right; font-size:10pt; margin-bottom:6px;">
-                Mataram, {{ $cuti->tgl_mulai->translatedFormat('d F Y') }}
-            </div>
-
             <div class="judul">
                 <u>FORMULIR PERMINTAAN DAN PEMBERIAN CUTI / IZIN</u>
-                <div style="font-size:10pt; margin-top:2px;">
+                <div style="font-size:9.5pt; margin-top:2px;">
                     Nomor Surat : <strong>{{ $cuti->nomor_surat ?? ($apr->nomor_tiket ?? '-') }}</strong>
                 </div>
             </div>
@@ -307,7 +327,12 @@
                 </tr>
                 <tr>
                     <td style="width:70px;">Selama</td>
-                    <td style="width:120px;"><strong>{{ $cuti->jumlah_hari_kerja }} Hari Kerja</strong></td>
+                    <td style="width:125px;">
+                        <strong>
+                            {{ $cuti->jumlah_hari_kerja }}
+                            {{ in_array($cuti->jenis_cuti_izin, ['Cuti_Tahunan', 'Izin_Kontrak'], true) ? 'Hari Kerja' : 'Hari Kalender' }}
+                        </strong>
+                    </td>
                     <td style="width:95px;">Mulai tanggal</td>
                     <td style="width:140px;">{{ $cuti->tgl_mulai->translatedFormat('d F Y') }}</td>
                     <td style="width:35px; text-align:center;">s.d.</td>
@@ -315,21 +340,27 @@
                 </tr>
             </table>
 
-            {{-- V. ALAMAT SELAMA MENJALANKAN CUTI & PEMOHON --}}
+            {{-- V. ALAMAT SELAMA MENJALANKAN CUTI & TTE PEMOHON --}}
             <table class="form-cuti">
                 <tr>
                     <th colspan="2">V. ALAMAT SELAMA MENJALANKAN CUTI</th>
                 </tr>
                 <tr>
                     <td style="width:55%;">
-                        <div>{{ $cuti->alamat_selama_cuti ?: ($pegawai->alamat_domisili ?? 'Kota Mataram') }}</div>
+                        <div>{{ filled($cuti->alamat_selama_cuti) ? $cuti->alamat_selama_cuti : ($pegawai->alamat_domisili ?? 'Kota Mataram') }}</div>
                         <div style="margin-top:8px;">No. Telepon / HP : {{ $pegawai->no_hp ?? '-' }}</div>
                     </td>
                     <td style="text-align:center;">
                         <div>Hormat saya,</div>
-                        <div style="height:44px;"></div>
+                        <div class="tte-block">
+                            @if($qrValidityUrl)
+                                <div id="qr-pemohon-legal" class="qr-box"></div>
+                                <div class="tte-caption">Scan QR untuk validitas dokumen</div>
+                            @else
+                                <div style="height:44px;"></div>
+                            @endif
+                        </div>
                         <div style="font-weight:bold; text-decoration:underline;">{{ $pegawai->nama_lengkap }}</div>
-                        <div>NIP. {{ $pegawai->nomor_induk ?? '-' }}</div>
                     </td>
                 </tr>
             </table>
@@ -357,27 +388,36 @@
                     <td colspan="2" style="width:55%;">
                         <strong>Riwayat Paraf Elektronik:</strong>
                         @if($approvedParafSteps->isNotEmpty())
-                            <ul style="margin:4px 0 0 16px; padding:0; font-size:9pt;">
+                            <ul style="margin:4px 0 0 16px; padding:0; font-size:8.5pt;">
                                 @foreach($approvedParafSteps as $st)
+                                    @php
+                                        $stTime = $st->acted_at
+                                            ? Carbon\Carbon::parse($st->acted_at)->timezone('Asia/Makassar')->translatedFormat('d F Y, H:i:s') . ' WITA'
+                                            : '-';
+                                    @endphp
                                     <li>
-                                        {{ $st->nama_peran }}: <strong>{{ optional($st->approver)->nama_lengkap }}</strong>
-                                        ({{ optional($st->acted_at)->format('d/m/Y H:i') }})
+                                        {{ $st->peran_label ?? $st->nama_peran }}: <strong>{{ optional($st->approver)->nama_lengkap }}</strong><br>
+                                        <span style="color:#334155;">Diparaf pada: {{ $stTime }}</span>
                                     </li>
                                 @endforeach
                             </ul>
                         @else
-                            <div style="font-size:9pt; color:#475569; margin-top:4px;">
+                            <div style="font-size:8.5pt; color:#475569; margin-top:4px;">
                                 {{ $cuti->status_approval === 'Ditolak' ? 'Alasan Penolakan: ' . $cuti->catatan_penolakan : 'Menunggu paraf atasan langsung pada Pusat Approval.' }}
                             </div>
                         @endif
                     </td>
                     <td colspan="2" style="text-align:center;">
                         <div>{{ optional(optional($atasanParaf)->jabatanAktif)->nama_jabatan ?? 'Atasan Langsung,' }}</div>
-                        <div style="height:38px; display:flex; align-items:center; justify-content:center; font-size:8.5pt; color:#047857;">
-                            {{ $lastParafStep ? '[✓ Diparaf Elektronik]' : '' }}
-                        </div>
+                        @if($lastParafStep && $qrValidityUrl)
+                            <div class="tte-block">
+                                <div id="qr-paraf-legal" class="qr-box"></div>
+                                <div class="tte-caption">Diparaf Elektronik — Scan QR Validitas</div>
+                            </div>
+                        @else
+                            <div style="height:44px;"></div>
+                        @endif
                         <div style="font-weight:bold; text-decoration:underline;">{{ optional($atasanParaf)->nama_lengkap ?? '........................................' }}</div>
-                        <div>NIP. {{ optional($atasanParaf)->nomor_induk ?? '........................................' }}</div>
                     </td>
                 </tr>
             </table>
@@ -402,66 +442,100 @@
                     </td>
                 </tr>
                 <tr>
-                    <td colspan="2" style="width:50%;">
+                    <td colspan="2" style="width:46%;">
                         @if($cuti->status_approval === 'Ditolak' && $cuti->catatan_penolakan)
                             <strong>Catatan Penolakan:</strong><br>{{ $cuti->catatan_penolakan }}
                         @else
                             <strong>Keterangan:</strong><br>
                             Surat Izin Cuti ini sah dan terintegrasi dengan Rekap Presensi Bulanan BKD Kota Mataram.
+                            @if($waktuTandaTangan)
+                                <div class="tte-timestamp">Ditandatangani: {{ $waktuTandaTangan }}</div>
+                            @endif
                         @endif
                     </td>
-                    <td colspan="2" style="text-align:left; padding-left:14px;">
+                    <td colspan="2" style="text-align:center;">
                         @if($prefixAtasNama)
                             <div style="font-weight:bold;">{{ $prefixAtasNama }}</div>
                         @endif
                         <div style="font-weight:bold;">{{ $jabatanAkhir }}</div>
 
-                        @if($isSigned)
-                            <div class="qr-tte-wrap">
+                        @if($isSigned && $qrValidityUrl)
+                            <div class="tte-block">
                                 <div id="qr-cuti-legal" class="qr-box"></div>
-                                <div class="qr-meta">
-                                    <strong>TTE SAH TERVERIFIKASI</strong><br>
-                                    Tiket: {{ $apr->nomor_tiket }}<br>
-                                    Tgl: {{ optional($apr->final_signed_at)->format('d/m/Y H:i') }}
-                                </div>
+                                <div class="tte-caption">TTE Sah — Scan QR untuk validitas dokumen</div>
                             </div>
                         @else
-                            <div style="height:54px; display:flex; align-items:center; font-style:italic; font-size:8.5pt; color:#64748b;">
-                                [Menunggu Tanda Tangan Elektronik Pusat Approval]
-                            </div>
+                            <div style="height:54px;"></div>
                         @endif
 
                         <div style="font-weight:bold; text-decoration:underline; text-transform:uppercase;">{{ $signerNama }}</div>
-                        <div>NIP. {{ $signerNip }}</div>
                     </td>
                 </tr>
             </table>
         </div>
 
-        {{-- Footer Jejak Audit Cetak --}}
-        <div class="print-footer">
-            <span>Dicetak melalui SIMPEG BKD Kota Mataram pada <strong>{{ $waktuCetak }}</strong></span>
-            <span>Dicetak oleh: <strong>{{ $namaPencetak }}</strong> (NIP/ID: {{ $nipPencetak }})</span>
+        {{-- Redaksi BSrE di atas garis putus-putus & Footer Jejak Audit Cetak --}}
+        <div class="footer-wrapper">
+            @if($isSigned)
+                <div class="bsre-above-line">
+                    Dokumen ini telah ditandatangani secara elektronik menggunakan sertifikat elektronik yang telah diterbitkan oleh BSrE BSSN.
+                </div>
+            @endif
+            <div class="print-footer">
+                <span>Dicetak melalui SIMPEG BKD Kota Mataram pada <strong>{{ $waktuCetak }}</strong></span>
+                <span>Dicetak oleh: <strong>{{ $namaPencetak }}</strong> (NIP/ID: {{ $nipPencetak }})</span>
+            </div>
         </div>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    @if($isSigned)
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            const container = document.getElementById('qr-cuti-legal');
-            if (container && typeof QRCode !== 'undefined') {
-                new QRCode(container, {
-                    text: @json($verifyUrl),
-                    width: 64,
-                    height: 64,
+            if (typeof QRCode === 'undefined') return;
+
+            const validityUrl = @json($qrValidityUrl);
+            if (!validityUrl) return;
+
+            const pemohonContainer = document.getElementById('qr-pemohon-legal');
+            if (pemohonContainer) {
+                new QRCode(pemohonContainer, {
+                    text: validityUrl,
+                    width: 56,
+                    height: 56,
                     colorDark: '#000000',
                     colorLight: '#ffffff',
                     correctLevel: QRCode.CorrectLevel.M
                 });
             }
+
+            @if($lastParafStep)
+            const parafContainer = document.getElementById('qr-paraf-legal');
+            if (parafContainer) {
+                new QRCode(parafContainer, {
+                    text: validityUrl,
+                    width: 56,
+                    height: 56,
+                    colorDark: '#000000',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            }
+            @endif
+
+            @if($isSigned)
+            const finalContainer = document.getElementById('qr-cuti-legal');
+            if (finalContainer) {
+                new QRCode(finalContainer, {
+                    text: validityUrl,
+                    width: 68,
+                    height: 68,
+                    colorDark: '#000000',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+            }
+            @endif
         });
     </script>
-    @endif
 </body>
 </html>

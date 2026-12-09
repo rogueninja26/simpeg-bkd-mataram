@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ApprovalDokumen;
+use App\Models\HariLibur;
 use App\Models\Pegawai;
 use App\Models\PengajuanCutiIzin;
 use App\Models\RekapPresensiBulanan;
@@ -13,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -132,10 +134,10 @@ class CutiPresensiController extends Controller
 
     /**
      * Hitung durasi hari sesuai kategori cuti BKN:
-     * - Cuti Tahunan & Izin Kontrak => Hari Kerja Aktif (via HariKerjaService)
+     * - Cuti Tahunan & Izin Kontrak => Hari Kerja Aktif (menghindari akhir pekan & master hari_libur)
      * - Cuti Sakit, Melahirkan, Alasan Penting, Cuti Besar => Hari Kalender
      */
-    private function hitungDurasiSesuaiRegulasi(string $jenisCuti, string $tglMulai, string $tglSelesai): int
+    private function hitungDurasiSesuaiRegulasi(string $jenisCuti, string $tglMulai, string $tglSelesai, ?Pegawai $pegawai = null): int
     {
         $start = Carbon::parse($tglMulai)->startOfDay();
         $end   = Carbon::parse($tglSelesai)->startOfDay();
@@ -145,10 +147,13 @@ class CutiPresensiController extends Controller
         }
 
         if (in_array($jenisCuti, ['Cuti_Tahunan', 'Izin_Kontrak'], true)) {
+            $namaPola = strtolower((string) optional(optional($pegawai)->polaKerja)->nama_pola);
+            $isEnamHariKerja = str_contains($namaPola, '6 hari') || str_contains($namaPola, 'enam hari');
+
             $hariKerja = 0;
             $cursor = $start->copy();
             while ($cursor->lte($end)) {
-                if ($this->hariKerjaService->isHariKerja($cursor)) {
+                if ($this->hariKerjaService->isHariKerja($cursor, $isEnamHariKerja)) {
                     $hariKerja++;
                 }
                 $cursor->addDay();
@@ -166,13 +171,20 @@ class CutiPresensiController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $pegawaiLogin = Pegawai::with('riwayatPangkat')->where('user_id', $user->id)->first();
+        $pegawaiLogin = Pegawai::with(['riwayatPangkat', 'polaKerja'])->where('user_id', $user->id)->first();
         $roleName = $user->role->nama_role ?? 'Pegawai';
 
         $bulan = (int) $request->get('bulan', date('n'));
         $tahun = (int) $request->get('tahun', date('Y'));
 
         $saldoCuti = $this->hitungSaldoCutiPegawai($pegawaiLogin, $tahun);
+
+        // Daftar tanggal merah aktif (tahun lalu s.d. tahun depan) untuk kalkulasi otomatis tanggal selesai di UI
+        $hariLiburAktif = HariLibur::getDaftarTanggalAktif($tahun - 1, $tahun + 1);
+
+        // Deteksi apakah pegawai memiliki pola 6 hari kerja (Sabtu masuk) atau standar 5 hari kerja (Senin-Jumat)
+        $namaPola = strtolower((string) optional(optional($pegawaiLogin)->polaKerja)->nama_pola);
+        $isEnamHariKerja = str_contains($namaPola, '6 hari') || str_contains($namaPola, 'enam hari');
 
         $isAdminOrPimpinan = in_array($roleName, [
             'SuperAdmin', 'Superadmin', 'Operator_Kepegawaian', 'Admin_Kepegawaian', 'Operator', 'Pimpinan', 'Kaban'
@@ -203,21 +215,14 @@ class CutiPresensiController extends Controller
 
         $rekapPresensi = $queryPresensi->get();
 
-        // Daftar atasan untuk dropdown pengajuan mandiri
-        $daftarAtasan = Pegawai::where('is_aktif', true)
-            ->whereHas('jabatan', function ($q) {
-                $q->where('jenis_jabatan', 'Struktural');
-            })
-            ->orderBy('nama_lengkap')
-            ->get();
-
         return view('cuti_presensi.index', compact(
             'pegawaiLogin',
             'roleName',
             'saldoCuti',
+            'hariLiburAktif',
+            'isEnamHariKerja',
             'daftarCuti',
             'rekapPresensi',
-            'daftarAtasan',
             'bulan',
             'tahun'
         ));
@@ -249,15 +254,14 @@ class CutiPresensiController extends Controller
     }
 
     /**
-     * Simpan Pengajuan Cuti / Izin Mandiri dengan Validasi Regulasi ASN BKN
+     * Simpan Pengajuan Cuti / Izin Mandiri dengan Validasi Regulasi ASN BKN & TTE Pemohon
      */
     public function store(Request $request, ApprovalRoutingService $routingService)
     {
         $user = Auth::user();
-        $pegawai = Pegawai::with('riwayatPangkat')->where('user_id', $user->id)->firstOrFail();
+        $pegawai = Pegawai::with(['riwayatPangkat', 'polaKerja'])->where('user_id', $user->id)->firstOrFail();
 
         $validated = $request->validate([
-            'atasan_id'          => 'nullable|exists:pegawai,id',
             'jenis_cuti_izin'    => ['required', Rule::in([
                 'Cuti_Tahunan',
                 'Cuti_Sakit',
@@ -269,9 +273,28 @@ class CutiPresensiController extends Controller
             'tgl_mulai'          => 'required|date',
             'tgl_selesai'        => 'required|date|after_or_equal:tgl_mulai',
             'alasan'             => 'required|string|max:1000',
-            'alamat_selama_cuti' => 'nullable|string|max:500',
+            'alamat_selama_cuti' => 'required|string|max:500',
             'lampiran_bukti'     => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'passphrase_tte'     => 'required|string|min:6',
+        ], [
+            'alamat_selama_cuti.required' => 'Alamat selama menjalankan cuti wajib diisi.',
+            'passphrase_tte.required'     => 'Passphrase / Kata Sandi TTE Pemohon wajib diisi sebagai pengganti tanda tangan.',
+            'passphrase_tte.min'          => 'Passphrase / Kata Sandi TTE minimal 6 karakter.',
         ]);
+
+        // Verifikasi Passphrase / Kata Sandi TTE Pemohon terhadap akun login SIMPEG
+        $pinValid = false;
+        if (!empty($user->pin_tte) && Hash::check($validated['passphrase_tte'], $user->pin_tte)) {
+            $pinValid = true;
+        } elseif (!empty($user->password) && Hash::check($validated['passphrase_tte'], $user->password)) {
+            $pinValid = true;
+        }
+
+        if (!$pinValid) {
+            return back()->withErrors([
+                'passphrase_tte' => 'Passphrase / Kata Sandi TTE pemohon tidak sesuai. Gunakan kata sandi akun SIMPEG Anda.'
+            ])->withInput();
+        }
 
         $jenis = $validated['jenis_cuti_izin'];
         $statusPegawai = strtoupper((string) $pegawai->status_kepegawaian);
@@ -308,8 +331,8 @@ class CutiPresensiController extends Controller
             ])->withInput();
         }
 
-        // 3. Hitung Durasi (Hari Kerja vs Hari Kalender sesuai jenis cuti)
-        $jumlahHari = $this->hitungDurasiSesuaiRegulasi($jenis, $validated['tgl_mulai'], $validated['tgl_selesai']);
+        // 3. Hitung Durasi (Hari Kerja vs Hari Kalender sesuai jenis cuti & master hari libur)
+        $jumlahHari = $this->hitungDurasiSesuaiRegulasi($jenis, $validated['tgl_mulai'], $validated['tgl_selesai'], $pegawai);
         if ($jumlahHari <= 0) {
             return back()->withErrors([
                 'tgl_mulai' => 'Rentang tanggal yang dipilih tidak memiliki hari kerja aktif.'
@@ -392,15 +415,16 @@ class CutiPresensiController extends Controller
         $satuanHari = in_array($jenis, ['Cuti_Tahunan', 'Izin_Kontrak'], true) ? 'Hari Kerja' : 'Hari Kalender';
 
         DB::transaction(function () use ($pegawai, $validated, $jumlahHari, $satuanHari, $lampiranPath, $user, $request, $routingService, &$tiketCreated) {
+            // atasan_id otomatis ditentukan oleh Hierarki Approval pada modul Administrasi Sistem
             $cuti = PengajuanCutiIzin::create([
                 'pegawai_id'          => $pegawai->id,
-                'atasan_id'           => $validated['atasan_id'] ?? null,
+                'atasan_id'           => null,
                 'jenis_cuti_izin'     => $validated['jenis_cuti_izin'],
                 'tgl_mulai'           => $validated['tgl_mulai'],
                 'tgl_selesai'         => $validated['tgl_selesai'],
                 'jumlah_hari_kerja'   => $jumlahHari,
                 'alasan'              => $validated['alasan'],
-                'alamat_selama_cuti'  => $validated['alamat_selama_cuti'] ?? null,
+                'alamat_selama_cuti'  => $validated['alamat_selama_cuti'],
                 'lampiran_bukti_path' => $lampiranPath,
                 'status_approval'     => 'Diajukan',
             ]);
@@ -417,19 +441,30 @@ class CutiPresensiController extends Controller
                 'tanggal_dokumen'    => $validated['tgl_mulai'],
             ]);
 
+            // Sinkronkan atasan_id pertama dari Hierarki Approval (relasi steps sudah diurutkan berdasarkan step_order)
+            $firstStep = $tiketCreated->steps()->first();
+            $atasanStepId = $firstStep->approver_id ?? $firstStep->approver_pegawai_id ?? null;
+            if (!empty($atasanStepId)) {
+                $cuti->update(['atasan_id' => $atasanStepId]);
+            }
+
+            $auditPayload = $cuti->toArray();
+            $auditPayload['tte_pemohon_verified_at'] = now()->timezone('Asia/Makassar')->toDateTimeString();
+            $auditPayload['tte_pemohon_hash'] = substr(hash('sha256', $pegawai->id . '|' . $cuti->id . '|' . $tiketCreated->nomor_tiket), 0, 16);
+
             $this->service->catatAuditLog(
                 $user->id,
-                'INSERT_PENGAJUAN_CUTI',
+                'INSERT_PENGAJUAN_CUTI_TTE',
                 'pengajuan_cuti_izin',
                 $cuti->id,
                 null,
-                $cuti->toArray(),
+                $auditPayload,
                 $request->ip()
             );
         });
 
         return redirect()->route('cuti-presensi.index')
-            ->with('success', "Pengajuan cuti/izin berhasil diteruskan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket}).");
+            ->with('success', "Pengajuan cuti/izin berhasil ditandatangani elektronik & diteruskan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket}).");
     }
 
     /**

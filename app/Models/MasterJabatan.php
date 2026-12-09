@@ -21,12 +21,14 @@ class MasterJabatan extends Model
         'kualifikasi_pendidikan_min',
         'kelas_jabatan',
         'pagu_tpp_dasar',
+        'kebutuhan_abk',
         'is_aktif',
     ];
 
     protected $casts = [
         'kelas_jabatan'  => 'integer',
         'pagu_tpp_dasar' => 'decimal:2',
+        'kebutuhan_abk'  => 'integer',
         'is_aktif'       => 'boolean',
     ];
 

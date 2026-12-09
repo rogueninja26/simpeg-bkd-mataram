@@ -66,7 +66,7 @@ class MasterOrganisasiController extends Controller
 
         $validated = $request->validate([
             'parent_id' => ['nullable', 'exists:master_unit_kerja,id', Rule::notIn([$id])],
-            'kode_unit' => ['required', 'string', 'max:20', Rule::unique('master_unit_kerja', 'kode_unit')->ignore($id)],
+            'kode_unit' => ['required', 'string|max:20', Rule::unique('master_unit_kerja', 'kode_unit')->ignore($id)],
             'nama_unit' => 'required|string|max:150',
             'level'     => 'required|in:Badan,Sekretariat,Bidang,Subbag_Subbid',
         ]);
@@ -103,7 +103,49 @@ class MasterOrganisasiController extends Controller
             $query->where('kategori_asn', $kategori);
         }
 
-        $items = $query->orderBy('kategori_asn')->orderBy('id')->get();
+        $items = $query
+            ->orderBy('kategori_asn')
+            ->orderByRaw("
+                CASE kode_golongan
+                    WHEN 'I/a'   THEN 1
+                    WHEN 'I/b'   THEN 2
+                    WHEN 'I/c'   THEN 3
+                    WHEN 'I/d'   THEN 4
+                    WHEN 'II/a'  THEN 5
+                    WHEN 'II/b'  THEN 6
+                    WHEN 'II/c'  THEN 7
+                    WHEN 'II/d'  THEN 8
+                    WHEN 'III/a' THEN 9
+                    WHEN 'III/b' THEN 10
+                    WHEN 'III/c' THEN 11
+                    WHEN 'III/d' THEN 12
+                    WHEN 'IV/a'  THEN 13
+                    WHEN 'IV/b'  THEN 14
+                    WHEN 'IV/c'  THEN 15
+                    WHEN 'IV/d'  THEN 16
+                    WHEN 'IV/e'  THEN 17
+                    WHEN 'I'     THEN 101
+                    WHEN 'II'    THEN 102
+                    WHEN 'III'   THEN 103
+                    WHEN 'IV'    THEN 104
+                    WHEN 'V'     THEN 105
+                    WHEN 'VI'    THEN 106
+                    WHEN 'VII'   THEN 107
+                    WHEN 'VIII'  THEN 108
+                    WHEN 'IX'    THEN 109
+                    WHEN 'X'     THEN 110
+                    WHEN 'XI'    THEN 111
+                    WHEN 'XII'   THEN 112
+                    WHEN 'XIII'  THEN 113
+                    WHEN 'XIV'   THEN 114
+                    WHEN 'XV'    THEN 115
+                    WHEN 'XVI'   THEN 116
+                    WHEN 'XVII'  THEN 117
+                    ELSE 999
+                END ASC
+            ")
+            ->orderBy('kode_golongan', 'asc')
+            ->get();
 
         return view('referensi.organisasi.golongan', compact('items', 'kategori'));
     }

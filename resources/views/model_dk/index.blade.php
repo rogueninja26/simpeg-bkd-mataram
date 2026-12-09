@@ -13,14 +13,13 @@
             padding: 0 !important;
             background: #fff !important;
             height: auto !important;
+            font-family: Arial, Helvetica, sans-serif !important;
         }
 
-        /* Sembunyikan total layout utama (sidebar, topbar, tabel utama) tanpa menyisakan ruang kosong */
         aside, header, main > *:not(#modalPreviewDk) {
             display: none !important;
         }
 
-        /* Hilangkan padding pl-64 dan pt-20 dari wrapper layout */
         body > div {
             padding: 0 !important;
             margin: 0 !important;
@@ -52,13 +51,14 @@
 
         #previewPrintArea {
             padding: 0 !important;
-            font-size: 10pt !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+            font-size: 9.5pt !important;
             line-height: 1.25 !important;
             color: #000 !important;
         }
 
         #previewPrintArea table {
-            margin-bottom: 8px !important;
+            margin-bottom: 7px !important;
         }
 
         #previewPrintArea th,
@@ -138,7 +138,7 @@
                 <option value="Draft" {{ request('status') == 'Draft' ? 'selected' : '' }}>Draft</option>
                 <option value="Diajukan" {{ request('status') == 'Diajukan' ? 'selected' : '' }}>Diajukan (Diproses di Pusat Approval)</option>
                 <option value="Diparaf_Eselon_4" {{ request('status') == 'Diparaf_Eselon_4' ? 'selected' : '' }}>Diparaf Tahap 1 (Menunggu TTD Akhir)</option>
-                <option value="Disetujui_Eselon_3" {{ request('status') == 'Disetujui_Eselon_3' ? 'selected' : '' }}>Disetujui & Terverifikasi QR</option>
+                <option value="Disetujui_Eselon_3" {{ request('status') == 'Disetujui_Eselon_3' ? 'selected' : '' }}>Disetujui &amp; Terverifikasi QR</option>
                 <option value="Ditolak" {{ request('status') == 'Ditolak' ? 'selected' : '' }}>Ditolak / Revisi</option>
             </select>
         </div>
@@ -157,7 +157,7 @@
                         <th class="py-3.5 px-4">Pemaraf Tahap 1</th>
                         <th class="py-3.5 px-4">Penandatangan Akhir</th>
                         <th class="py-3.5 px-4">Status</th>
-                        <th class="py-3.5 px-4 text-right">Aksi & Otorisasi</th>
+                        <th class="py-3.5 px-4 text-right">Aksi &amp; Otorisasi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
@@ -178,6 +178,7 @@
                         $verifyUrl = ($apr && $apr->qr_token) ? route('approval.verify-qr', $apr->qr_token) : null;
                         $canRowEdit = $canEdit && ($isAdminOrOp || (optional($currentPegawai)->id === $row->pegawai_id && in_array($row->status_approval, ['Draft', 'Ditolak'])));
                         $canSubmitApproval = $canEdit && in_array($row->status_approval, ['Draft', 'Ditolak']) && ($isAdminOrOp || (optional($currentPegawai)->id === $row->pegawai_id));
+                        $namaRowPegawai = $row->snapshot_pegawai_json['nama_lengkap'] ?? ($row->pegawai->nama_lengkap ?? 'Pengaju');
                     @endphp
                     <tr class="hover:bg-slate-50">
                         <td class="py-3.5 px-4">
@@ -199,7 +200,7 @@
                         <td class="py-3.5 px-4 text-xs">
                             <div class="font-medium text-slate-700">{{ optional($row->pemarafEselon4)->nama_lengkap ?? 'Kasubag Umum & Kepegawaian' }}</div>
                             @if($row->paraf_eselon4_at)
-                                <span class="text-emerald-600">✓ Diparaf {{ $row->paraf_eselon4_at->format('d/m/Y H:i') }}</span>
+                                <span class="text-emerald-600">✓ Diparaf {{ $row->paraf_eselon4_at->format('d-m-Y H:i') }}</span>
                             @endif
                         </td>
                         <td class="py-3.5 px-4 text-xs">
@@ -210,7 +211,7 @@
                                 {{ optional(optional($apr)->finalSigner)->nama_lengkap ?? optional($row->penyetujuEselon3)->nama_lengkap ?? 'Sekretaris BKD' }}
                             </div>
                             @if($row->approve_eselon3_at)
-                                <span class="text-emerald-600">✓ TTE Sah {{ $row->approve_eselon3_at->format('d/m/Y H:i') }}</span>
+                                <span class="text-emerald-600">✓ TTE Sah {{ $row->approve_eselon3_at->format('d-m-Y H:i') }}</span>
                             @endif
                         </td>
                         <td class="py-3.5 px-4">
@@ -231,14 +232,11 @@
                             </button>
 
                             @if($canSubmitApproval)
-                                <form action="{{ route('model-dk.ajukan-approval', $row->id) }}" method="POST" class="inline">
-                                    @csrf
-                                    <button type="submit"
-                                            onclick="return confirm('Ajukan Model DK ini ke Pusat Approval (Kasubag Umum & Kepegawaian -> Sekretaris BKD)?')"
-                                            class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
-                                        Ajukan Approval
-                                    </button>
-                                </form>
+                                <button type="button"
+                                        onclick='openAjukanTteModal("{{ route('model-dk.ajukan-approval', $row->id) }}", @json($namaRowPegawai), "{{ $row->tahun_berlaku }}")'
+                                        class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">
+                                    TTE &amp; Ajukan Approval
+                                </button>
                             @elseif(in_array($row->status_approval, ['Diajukan', 'Diparaf_Eselon_4']))
                                 <a href="{{ route('approval.index', ['modul' => 'MODEL_DK']) }}"
                                    class="inline-block px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg text-xs font-semibold">
@@ -259,7 +257,7 @@
 
                             @if($isSuperAdmin)
                             <form action="{{ route('model-dk.destroy', $row->id) }}" method="POST" class="inline-block"
-                                  onsubmit="return confirm('Yakin ingin menghapus permanen Model DK tahun {{ $row->tahun_berlaku }} milik {{ $row->snapshot_pegawai_json['nama_lengkap'] ?? ($row->pegawai->nama_lengkap ?? '') }}? Riwayat approval terkait juga akan dihapus.');">
+                                  onsubmit="return confirm('Yakin ingin menghapus permanen Model DK tahun {{ $row->tahun_berlaku }} milik {{ $namaRowPegawai }}? Riwayat approval terkait juga akan dihapus.');">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"
@@ -285,14 +283,43 @@
     </div>
 </div>
 
-{{-- MODAL TAMBAH / EDIT MODEL DK --}}
+{{-- MODAL TTE PENGAJU SEBELUM AJUKAN APPROVAL --}}
 @if($canEdit)
+<div id="modalAjukanTte" class="fixed inset-0 z-50 hidden bg-slate-900/60 overflow-y-auto p-4">
+    <div class="max-w-md mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-12">
+        <div class="flex items-center justify-between px-5 py-4 bg-slate-50 border-b border-slate-200">
+            <div>
+                <h3 class="text-base font-bold text-slate-800">Tanda Tangan Elektronik Pengaju (TTE)</h3>
+                <p id="ajukanTteSubtitle" class="text-xs text-slate-500 mt-0.5"></p>
+            </div>
+            <button type="button" onclick="closeModal('modalAjukanTte')" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">&times;</button>
+        </div>
+        <form id="formAjukanTte" method="POST" action="" class="p-5 space-y-4">
+            @csrf
+            <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-slate-700">
+                Dokumen Model DK akan ditandatangani secara elektronik oleh pengaju terlebih dahulu sebelum diteruskan ke antrean <strong>Pusat Approval</strong>.
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Passphrase / Kata Sandi TTE Pengaju *</label>
+                <input type="password" name="passphrase_tte" required autocomplete="current-password"
+                       placeholder="Masukkan kata sandi akun SIMPEG Anda..."
+                       class="w-full rounded-xl border-slate-300 text-sm py-2.5 px-3">
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeModal('modalAjukanTte')" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Tanda Tangani &amp; Ajukan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{{-- MODAL TAMBAH / EDIT MODEL DK --}}
 <div id="modalFormDk" class="fixed inset-0 z-50 hidden bg-slate-900/60 overflow-y-auto p-3 sm:p-6">
     <div class="max-w-5xl mx-auto bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-4">
         <div class="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-200">
             <div>
                 <h3 id="modalFormTitle" class="text-xl font-bold text-slate-800">Formulir Daftar Keluarga (Model DK)</h3>
-                <p class="text-sm text-slate-500 mt-0.5">Data yang sudah tersedia di Data Induk & Monitoring KGB otomatis terisi & terkunci.</p>
+                <p class="text-sm text-slate-500 mt-0.5">Data yang sudah tersedia di Data Induk &amp; Monitoring KGB otomatis terisi &amp; terkunci.</p>
             </div>
             <button type="button" onclick="closeModal('modalFormDk')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold px-2">&times;</button>
         </div>
@@ -330,13 +357,13 @@
             {{-- Bagian I: 12 Butir Data Pegawai --}}
             <div class="border border-slate-200 rounded-xl p-5 space-y-5">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                    <h4 class="font-bold text-base text-slate-800">I. DATA PEGAWAI (Otomatis dari Data Induk & KGB)</h4>
+                    <h4 class="font-bold text-base text-slate-800">I. DATA PEGAWAI (Otomatis dari Data Induk &amp; KGB)</h4>
                     <span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">Kolom abu-abu otomatis terkunci jika sudah terisi</span>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
                     <div>
-                        <label class="block text-sm font-medium text-slate-700 mb-1.5">1a. Nama Lengkap & Gelar</label>
+                        <label class="block text-sm font-medium text-slate-700 mb-1.5">1a. Nama Lengkap &amp; Gelar</label>
                         <input type="text" name="nama_lengkap" id="dk_nama_lengkap" class="w-full rounded-xl border-slate-300 text-base py-2.5 px-3.5" required>
                     </div>
                     <div>
@@ -424,7 +451,6 @@
                     </div>
                     <textarea name="alamat_domisili" id="dk_alamat_domisili" rows="2" class="w-full rounded-xl border-slate-300 text-base py-2.5 px-3.5"></textarea>
 
-                    {{-- Panel Helper Wilayah Lokal /data/wilayah/*.json --}}
                     <div id="wilayahHelperBox" class="hidden mt-3 p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
                         <select id="wil_prov" onchange="loadRegencies(this.value)" class="rounded-lg border-slate-300 py-2 px-3"></select>
                         <select id="wil_kota" onchange="loadDistricts(this.value)" class="rounded-lg border-slate-300 py-2 px-3"></select>
@@ -467,25 +493,38 @@
                 <div id="container_anak_nongaji" class="space-y-4"></div>
             </div>
 
-            {{-- Bagian V: Rute Approval Otomatis & Lampiran --}}
+            {{-- Bagian V: Rute Approval Otomatis, TTE Pengaju & Lampiran --}}
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5 bg-slate-50 p-5 rounded-xl border border-slate-200">
-                <div class="md:col-span-2 flex items-start gap-3 p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200">
-                    <span class="material-symbols-outlined text-indigo-600 mt-0.5">account_tree</span>
-                    <div class="text-xs text-slate-700 space-y-1">
-                        <div class="font-bold text-slate-900">Alur Paraf & Tanda Tangan Elektronik Terpusat</div>
-                        <p>Saat dokumen diajukan, tiket otomatis dikirim ke <strong>Pusat Approval</strong> dengan urutan: <strong>Kasubag Umum &amp; Kepegawaian</strong> (Paraf) &rarr; <strong>Sekretaris BKD</strong> (TTD Final &amp; QR Code, atau naik ke Kepala Badan bila Sekretaris cuti/SPPD).</p>
+                <div class="space-y-3">
+                    <div class="flex items-start gap-2.5 p-3 rounded-xl bg-indigo-50/80 border border-indigo-200 text-xs text-slate-700">
+                        <span class="material-symbols-outlined text-indigo-600 mt-0.5 text-[18px]">account_tree</span>
+                        <div>
+                            <div class="font-bold text-slate-900">Alur TTE &amp; Approval Terpusat</div>
+                            <p class="mt-0.5">Pengaju menandatangani dokumen terlebih dahulu, lalu tiket diteruskan ke <strong>Pusat Approval</strong>.</p>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Bukti Dukung (KK / Buku Nikah / Akta PDF)</label>
+                        <input type="file" name="file_bukti" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-sm text-slate-600 py-1.5">
                     </div>
                 </div>
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Bukti Dukung (KK / Buku Nikah / Akta PDF)</label>
-                    <input type="file" name="file_bukti" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-sm text-slate-600 py-2">
+                <div class="md:col-span-2 bg-white p-4 rounded-xl border border-slate-200 space-y-2">
+                    <label class="block text-sm font-semibold text-slate-800">
+                        Passphrase / Kata Sandi TTE Pengaju (Wajib jika memilih "Simpan &amp; Ajukan ke Pusat Approval")
+                    </label>
+                    <input type="password" name="passphrase_tte" id="dk_passphrase_tte" autocomplete="current-password"
+                           placeholder="Masukkan kata sandi akun SIMPEG Anda untuk TTE pengaju..."
+                           class="w-full rounded-xl border-slate-300 text-sm py-2.5 px-3.5">
+                    <p class="text-xs text-slate-500">
+                        Jika hanya menyimpan sebagai <strong>Draft</strong>, kata sandi TTE tidak diperlukan dan dapat diisi saat mengajukan dokumen.
+                    </p>
                 </div>
             </div>
 
             <div class="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-200">
                 <button type="button" onclick="closeModal('modalFormDk')" class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-base font-medium">Batal</button>
                 <button type="submit" name="aksi_submit" value="draft" class="px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-base font-medium">Simpan Draft</button>
-                <button type="submit" name="aksi_submit" value="ajukan" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-base font-semibold">Simpan &amp; Ajukan ke Pusat Approval</button>
+                <button type="submit" name="aksi_submit" value="ajukan" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-base font-semibold">TTE &amp; Ajukan ke Pusat Approval</button>
             </div>
         </form>
     </div>
@@ -502,7 +541,7 @@
                 <button type="button" onclick="closeModal('modalPreviewDk')" class="px-3.5 py-1.5 bg-slate-600 hover:bg-slate-700 rounded-lg text-xs">Tutup</button>
             </div>
         </div>
-        <div id="previewPrintArea" class="p-8 text-xs text-black font-serif space-y-4"></div>
+        <div id="previewPrintArea" class="p-8 text-xs text-black space-y-4" style="font-family: Arial, Helvetica, sans-serif;"></div>
     </div>
 </div>
 
@@ -514,9 +553,41 @@ let kotaWilayahLoaded = false;
 
 const MAX_PASANGAN = 4;
 const MAX_ANAK_GAJI = 2;
+const CETAK_META = @json($cetakMeta);
 
 function closeModal(id) {
     document.getElementById(id).classList.add('hidden');
+}
+
+function openAjukanTteModal(actionUrl, namaPengaju, tahun) {
+    document.getElementById('formAjukanTte').action = actionUrl;
+    document.getElementById('ajukanTteSubtitle').innerText = `${namaPengaju} — Tahun Berlaku ${tahun}`;
+    document.getElementById('modalAjukanTte').classList.remove('hidden');
+}
+
+function formatTanggalDmy(dateStr) {
+    if (!dateStr) return '-';
+    const clean = String(dateStr).substring(0, 10);
+    const parts = clean.split('-');
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+function formatTimestampWita(isoOrSqlStr) {
+    if (!isoOrSqlStr) return null;
+    const d = new Date(String(isoOrSqlStr).replace(' ', 'T'));
+    if (isNaN(d.getTime())) return String(isoOrSqlStr);
+    const formatted = new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Makassar',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    }).format(d).replace(/\//g, '-').replace(',', '');
+    return `${formatted} WITA`;
 }
 
 function setAutoLockField(elId, hasValidValue) {
@@ -748,6 +819,7 @@ function openCreateModal() {
     document.getElementById('modalFormTitle').innerText = 'Buat Pengajuan Model DK Baru';
     document.getElementById('formModelDk').action = "{{ route('model-dk.store') }}";
     document.getElementById('formMethod').value = 'POST';
+    document.getElementById('dk_passphrase_tte').value = '';
     document.getElementById('container_pasangan').innerHTML = '';
     document.getElementById('container_anak_gaji').innerHTML = '';
     document.getElementById('container_anak_nongaji').innerHTML = '';
@@ -1017,6 +1089,7 @@ function openEditModal(row, details) {
     document.getElementById('modalFormTitle').innerText = 'Edit Pengajuan Model DK';
     document.getElementById('formModelDk').action = `/model-dk/${row.id}`;
     document.getElementById('formMethod').value = 'PUT';
+    document.getElementById('dk_passphrase_tte').value = '';
 
     const s = row.snapshot_pegawai_json || {};
     document.getElementById('select_pegawai_id').value     = row.pegawai_id;
@@ -1135,52 +1208,91 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
     const anakNonGaji = details.filter(d => d.kategori_tabel === 'ANAK_TIDAK_MASUK_GAJI');
     const nipPasangan = pasangan.length > 0 ? (pasangan[0].nip_pasangan || '-') : '-';
 
-    const isSigned = apr && apr.status === 'DISETUJUI' && verifyUrl;
-    const finalSignerObj = isSigned && apr.final_signer ? apr.final_signer : row.penyetuju_eselon3;
+    const hasVerifyQr = Boolean(apr && apr.qr_token && verifyUrl);
+    const isFinalSigned = Boolean(apr && apr.status === 'DISETUJUI' && verifyUrl);
+    const finalSignerObj = isFinalSigned && apr.final_signer ? apr.final_signer : row.penyetuju_eselon3;
     const signerNama = finalSignerObj?.nama_lengkap || finalSignerObj?.nama || '........................................';
-    const signerNip = finalSignerObj?.nomor_induk || finalSignerObj?.nip || '........................................';
 
-    const jabatanHeaderHtml = isSigned && apr.prefix_atas_nama
+    const steps = (apr && Array.isArray(apr.steps)) ? apr.steps : [];
+    const parafSteps = steps.filter(st => st.status === 'APPROVED' && st.tipe_aksi === 'PARAF');
+    const lastParaf = parafSteps.length > 0 ? parafSteps[parafSteps.length - 1] : null;
+    const parafNama = lastParaf?.approver?.nama_lengkap || lastParaf?.approver?.nama || row.pemaraf_eselon4?.nama_lengkap || null;
+    const waktuParaf = lastParaf?.acted_at
+        ? formatTimestampWita(lastParaf.acted_at)
+        : (row.paraf_eselon4_at ? formatTimestampWita(row.paraf_eselon4_at) : null);
+
+    const waktuTtd = isFinalSigned
+        ? formatTimestampWita(apr.final_signed_at || row.approve_eselon3_at)
+        : null;
+
+    const jabatanHeaderHtml = isFinalSigned && apr.prefix_atas_nama
         ? `<div class="font-semibold">${apr.prefix_atas_nama}</div><div class="font-bold">Sekretaris Badan Keuangan Daerah,</div>`
         : `<div class="font-bold">Sekretaris Badan Keuangan Daerah</div><div class="font-bold">Kota Mataram,</div>`;
 
-    const parafStatus = row.paraf_eselon4_at
-        ? `<div class="text-[9.5pt] text-emerald-700 font-semibold mt-0.5">[Paraf Tahap 1: ${row.pemaraf_eselon4?.nama_lengkap || 'Terverifikasi'}]</div>`
-        : '';
-
-    const approveStatus = isSigned
-        ? `
+    let approveStatus = '';
+    if (isFinalSigned) {
+        approveStatus = `
             <div class="my-1.5 flex flex-col items-center justify-center">
                 <div id="qr-tte-model-dk" class="p-1 bg-white border border-black inline-block"></div>
-                <div class="text-[7.5pt] font-mono mt-0.5">TTE Sah • Tiket: ${apr.nomor_tiket}</div>
+                <div class="text-[7.5pt] mt-0.5">Scan QR untuk validitas dokumen</div>
             </div>
             <div class="font-bold underline uppercase">${signerNama}</div>
-            <div>NIP. ${signerNip}</div>
+        `;
+    } else if (lastParaf || row.paraf_eselon4_at) {
+        approveStatus = `
+            ${hasVerifyQr ? '<div class="my-1.5 flex flex-col items-center justify-center"><div id="qr-paraf-model-dk" class="p-1 bg-white border border-black inline-block"></div><div class="text-[7.5pt] mt-0.5">Diparaf Elektronik — Scan QR Validitas</div></div>' : '<div class="h-10"></div>'}
+            <div class="font-bold underline">${parafNama || '........................................'}</div>
+            ${waktuParaf ? `<div class="text-[7.5pt] mt-0.5">Diparaf: ${waktuParaf}</div>` : ''}
+        `;
+    } else {
+        approveStatus = `
+            <div class="h-14 flex items-center justify-center text-[8.5pt] italic text-slate-500">
+                [Menunggu Paraf &amp; Tanda Tangan Elektronik]
+            </div>
+            <div class="font-bold underline">${signerNama}</div>
+        `;
+    }
+
+    const pengajuTteHtml = hasVerifyQr
+        ? `
+            <div class="my-1.5 flex flex-col items-center justify-center">
+                <div id="qr-pengaju-model-dk" class="p-1 bg-white border border-black inline-block"></div>
+                <div class="text-[7.5pt] mt-0.5">Scan QR untuk validitas dokumen</div>
+            </div>
+            <div class="font-bold underline uppercase">${s.nama_lengkap || '-'}</div>
         `
         : `
-            ${parafStatus}
-            <div class="h-14 flex items-center justify-center text-[9pt] italic text-slate-400">
-                [Menunggu Tanda Tangan Elektronik]
+            <div class="h-14 flex items-center justify-center text-[8.5pt] italic text-slate-500">
+                ${s.tte_pengaju_verified_at ? '[TTE Pengaju Tercatat]' : '[Menunggu TTE Pengaju]'}
             </div>
-            <div>( ........................................ )</div>
-            <div>NIP. ........................................</div>
+            <div class="font-bold underline uppercase">${s.nama_lengkap || '-'}</div>
         `;
+
+    const bsreAndFooterHtml = `
+        <div class="mt-4 pt-1">
+            ${isFinalSigned ? `<div class="text-[8pt] italic text-black mb-1">Dokumen ini telah ditandatangani secara elektronik menggunakan sertifikat elektronik yang telah diterbitkan oleh BSrE BSSN.</div>` : ''}
+            <div class="pt-1.5 border-t border-dashed border-slate-500 flex items-center justify-between text-[7.5pt] text-slate-700 gap-2">
+                <span>Dicetak melalui SIMPEG BKD Kota Mataram pada <strong>${CETAK_META.waktu_cetak}</strong></span>
+                <span>Dicetak oleh: <strong>${CETAK_META.dicetak_oleh}</strong> (NIP/ID: ${CETAK_META.nip_pencetak})</span>
+            </div>
+        </div>
+    `;
 
     document.getElementById('previewPrintArea').innerHTML = `
         <div class="text-center font-bold text-sm underline mb-1">LAMPIRAN DATA PEGAWAI NEGERI SIPIL (MODEL DK)</div>
-        ${row.nomor_dokumen ? `<div class="text-center text-[10pt] mb-3">Nomor: ${row.nomor_dokumen}</div>` : '<div class="mb-3"></div>'}
+        ${row.nomor_dokumen ? `<div class="text-center text-[9.5pt] mb-3">Nomor: ${row.nomor_dokumen}</div>` : '<div class="mb-3"></div>'}
         <div class="font-bold mb-1">DATA PEGAWAI</div>
         <table class="w-full border-collapse mb-3">
             <tr><td class="w-6">1.</td><td class="w-52">Nama Lengkap</td><td class="w-4">:</td><td>${s.nama_lengkap || '-'}</td><td>NIP. ${s.nip || '-'}</td></tr>
-            <tr><td>2.</td><td>Tempat/Tgl. Lahir</td><td>:</td><td colspan="2">${s.tempat_lahir || '-'}, ${s.tgl_lahir || '-'}</td></tr>
+            <tr><td>2.</td><td>Tempat/Tgl. Lahir</td><td>:</td><td colspan="2">${s.tempat_lahir || '-'}, ${formatTanggalDmy(s.tgl_lahir)}</td></tr>
             <tr><td>3.</td><td>Jenis Kelamin</td><td>:</td><td colspan="2">${s.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-Laki'}</td></tr>
             <tr><td>4.</td><td>Agama</td><td>:</td><td colspan="2">${s.agama || '-'}</td></tr>
-            <tr><td>5.</td><td>Pangkat/Golongan</td><td>:</td><td>${s.pangkat_golongan || '-'}</td><td>TMT ${s.tmt_pangkat || '-'}</td></tr>
+            <tr><td>5.</td><td>Pangkat/Golongan</td><td>:</td><td>${s.pangkat_golongan || '-'}</td><td>TMT ${formatTanggalDmy(s.tmt_pangkat)}</td></tr>
             <tr><td>6.</td><td>Jabatan</td><td>:</td><td>${s.jabatan || '-'}</td><td>Gaji Pokok Baru Rp. ${Number(s.gaji_pokok || 0).toLocaleString('id-ID')}</td></tr>
             <tr><td>7.</td><td>Status Kepegawaian</td><td>:</td><td colspan="2">${s.status_kepegawaian || '-'}</td></tr>
             <tr><td>8.</td><td>Eselon</td><td>:</td><td>${s.eselon || '-'}</td><td>TMT Eselon Sesuai SK Pelantikan</td></tr>
             <tr><td>9.</td><td>Masa Kerja Golongan</td><td>:</td><td colspan="2">${s.mkg_tahun || 0} Tahun ${s.mkg_bulan || 0} Bulan</td></tr>
-            <tr><td>10.</td><td>TMT Berkala yang akan datang</td><td>:</td><td colspan="2">${s.tmt_kgb_berikutnya || '-'}</td></tr>
+            <tr><td>10.</td><td>TMT Berkala yang akan datang</td><td>:</td><td colspan="2">${formatTanggalDmy(s.tmt_kgb_berikutnya)}</td></tr>
             <tr><td>11.</td><td>Alamat/Tempat Tinggal</td><td>:</td><td colspan="2">${s.alamat_domisili || '-'}</td></tr>
             <tr><td>12.</td><td>NIP Istri/Suami (Jika PNS)</td><td>:</td><td colspan="2">${nipPasangan}</td></tr>
         </table>
@@ -1193,12 +1305,12 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
                 <th class="border border-black p-1">Tempat Lahir</th>
                 <th class="border border-black p-1">Tgl Lahir</th>
                 <th class="border border-black p-1">Tgl Kawin</th>
-                <th class="border border-black p-1">Status & Keterangan Tanggungan</th>
+                <th class="border border-black p-1">Status &amp; Keterangan Tanggungan</th>
             </tr>
             ${pasangan.length ? pasangan.map((p, i) => {
                 let ketStatus = p.keterangan && p.keterangan !== 'Kawin' ? ` (${p.keterangan}` : '';
-                if (p.keterangan === 'Cerai Hidup' && p.tgl_cerai) ketStatus += ` Tgl. ${p.tgl_cerai.substring(0,10)}`;
-                if (p.keterangan === 'Cerai Mati' && p.tgl_wafat) ketStatus += ` Tgl. ${p.tgl_wafat.substring(0,10)}`;
+                if (p.keterangan === 'Cerai Hidup' && p.tgl_cerai) ketStatus += ` Tgl. ${formatTanggalDmy(p.tgl_cerai)}`;
+                if (p.keterangan === 'Cerai Mati' && p.tgl_wafat) ketStatus += ` Tgl. ${formatTanggalDmy(p.tgl_wafat)}`;
                 if (ketStatus) ketStatus += ')';
                 const statusTunjanganCetak = p.masuk_tunjangan ? 'Ditanggung Pegawai (Masuk Tunjangan)' : 'Ditanggung Pasangan / Tidak Masuk Tunjangan';
                 return `
@@ -1206,8 +1318,8 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
                     <td class="border border-black p-1">${i + 1}</td>
                     <td class="border border-black p-1 text-left">${p.nama}</td>
                     <td class="border border-black p-1">${p.tempat_lahir || '-'}</td>
-                    <td class="border border-black p-1">${p.tgl_lahir ? p.tgl_lahir.substring(0,10) : '-'}</td>
-                    <td class="border border-black p-1">${p.tgl_perkawinan ? p.tgl_perkawinan.substring(0,10) : '-'}</td>
+                    <td class="border border-black p-1">${formatTanggalDmy(p.tgl_lahir)}</td>
+                    <td class="border border-black p-1">${formatTanggalDmy(p.tgl_perkawinan)}</td>
                     <td class="border border-black p-1">${statusTunjanganCetak}${ketStatus}</td>
                 </tr>`;
             }).join('') : '<tr><td colspan="6" class="border border-black p-1.5">-</td></tr>'}
@@ -1230,7 +1342,7 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
                     <td class="border border-black p-1">${i + 1}</td>
                     <td class="border border-black p-1 text-left">${a.nama}</td>
                     <td class="border border-black p-1">${a.status_anak || 'Kandung'}</td>
-                    <td class="border border-black p-1">${a.tempat_lahir || '-'}, ${a.tgl_lahir ? a.tgl_lahir.substring(0,10) : '-'}</td>
+                    <td class="border border-black p-1">${a.tempat_lahir || '-'}, ${formatTanggalDmy(a.tgl_lahir)}</td>
                     <td class="border border-black p-1">${a.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-Laki'}</td>
                     <td class="border border-black p-1">${a.nama_sekolah_kuliah || '-'}</td>
                     <td class="border border-black p-1">${a.status_perkawinan_anak || '-'}</td>
@@ -1256,7 +1368,7 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
                     <td class="border border-black p-1">${i + 1}</td>
                     <td class="border border-black p-1 text-left">${a.nama}</td>
                     <td class="border border-black p-1">${a.status_anak || 'Kandung'}</td>
-                    <td class="border border-black p-1">${a.tempat_lahir || '-'}, ${a.tgl_lahir ? a.tgl_lahir.substring(0,10) : '-'}</td>
+                    <td class="border border-black p-1">${a.tempat_lahir || '-'}, ${formatTanggalDmy(a.tgl_lahir)}</td>
                     <td class="border border-black p-1">${a.jenis_kelamin === 'P' ? 'Perempuan' : 'Laki-Laki'}</td>
                     <td class="border border-black p-1">${a.nama_sekolah_kuliah || '-'}</td>
                     <td class="border border-black p-1">${a.status_perkawinan_anak || '-'}</td>
@@ -1270,31 +1382,46 @@ function openPreviewModal(row, details, apr = null, verifyUrl = null) {
                 <div>Mengetahui / Mengesahkan,</div>
                 ${jabatanHeaderHtml}
                 ${approveStatus}
+                ${waktuTtd ? `<div class="text-[7.5pt] mt-1">Ditandatangani: ${waktuTtd}</div>` : ''}
             </div>
             <div>
-                <div>Mataram, ${row.tgl_pengajuan ? row.tgl_pengajuan.substring(0,10) : ''}</div>
+                <div>Mataram, ${formatTanggalDmy(row.tgl_pengajuan)}</div>
                 <div class="font-bold">Yang Menerangkan,</div>
-                <div class="h-14"></div>
-                <div class="font-bold underline uppercase">${s.nama_lengkap || '-'}</div>
-                <div>NIP. ${s.nip || '-'}</div>
+                ${pengajuTteHtml}
             </div>
         </div>
+
+        ${bsreAndFooterHtml}
     `;
 
     document.getElementById('modalPreviewDk').classList.remove('hidden');
 
-    if (isSigned) {
-        const qrContainer = document.getElementById('qr-tte-model-dk');
-        if (qrContainer && typeof QRCode !== 'undefined') {
-            qrContainer.innerHTML = '';
-            new QRCode(qrContainer, {
-                text: verifyUrl,
-                width: 76,
-                height: 76,
-                colorDark: '#000000',
-                colorLight: '#ffffff',
-                correctLevel: QRCode.CorrectLevel.M
-            });
+    if (hasVerifyQr && typeof QRCode !== 'undefined') {
+        const qrConfig = {
+            text: verifyUrl,
+            width: 66,
+            height: 66,
+            colorDark: '#000000',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+        };
+
+        const qrPengaju = document.getElementById('qr-pengaju-model-dk');
+        if (qrPengaju) {
+            qrPengaju.innerHTML = '';
+            new QRCode(qrPengaju, qrConfig);
+        }
+
+        const qrParaf = document.getElementById('qr-paraf-model-dk');
+        if (qrParaf) {
+            qrParaf.innerHTML = '';
+            new QRCode(qrParaf, qrConfig);
+        }
+
+        const qrFinal = document.getElementById('qr-tte-model-dk');
+        if (qrFinal) {
+            qrFinal.innerHTML = '';
+            new QRCode(qrFinal, { ...qrConfig, width: 74, height: 74 });
         }
     }
 }

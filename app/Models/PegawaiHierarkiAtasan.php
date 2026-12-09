@@ -18,6 +18,10 @@ class PegawaiHierarkiAtasan extends Model
         'updated_by',
     ];
 
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
     public function pegawai()
     {
         return $this->belongsTo(Pegawai::class, 'pegawai_id');

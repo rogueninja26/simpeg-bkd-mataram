@@ -5,236 +5,232 @@ namespace App\Http\Controllers;
 use App\Models\MasterUnitKerja;
 use App\Models\Pegawai;
 use App\Models\PegawaiHierarkiAtasan;
-use App\Models\SettingApprovalGlobal;
+use App\Models\PejabatStrukturalBkd;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class KonfigurasiApprovalController extends Controller
 {
+    private function defaultPosisiPejabatKunci(): array
+    {
+        return [
+            'KEPALA_BADAN' => [
+                'nama_posisi'     => 'Kepala Badan Keuangan Daerah',
+                'nomenklatur_ttd' => 'Kepala Badan Keuangan Daerah Kota Mataram',
+            ],
+            'SEKRETARIS_BADAN' => [
+                'nama_posisi'     => 'Sekretaris Badan Keuangan Daerah',
+                'nomenklatur_ttd' => 'a.n. Kepala Badan Keuangan Daerah Kota Mataram / Sekretaris',
+            ],
+        ];
+    }
+
     public function index(Request $request)
     {
-        $unitFilter = $request->input('unit_kerja_id');
-        $search = $request->input('q');
-
-        // Ambil pengaturan global pejabat kunci
-        $settingGlobal = null;
-        if (class_exists(SettingApprovalGlobal::class) && Schema::hasTable('setting_approval_global')) {
-            $settingGlobal = SettingApprovalGlobal::first();
-        } elseif (Schema::hasTable('setting_approval_globals')) {
-            $settingGlobal = DB::table('setting_approval_globals')->first();
+        // Pastikan master posisi kunci tersedia di tabel pejabat_struktural_bkd
+        foreach ($this->defaultPosisiPejabatKunci() as $kode => $meta) {
+            PejabatStrukturalBkd::firstOrCreate(
+                ['kode_posisi' => $kode],
+                [
+                    'nama_posisi'     => $meta['nama_posisi'],
+                    'nomenklatur_ttd' => $meta['nomenklatur_ttd'],
+                    'pegawai_id'      => null,
+                ]
+            );
         }
 
-        // Daftar semua pegawai aktif untuk pilihan dropdown
+        $pejabatKunci = PejabatStrukturalBkd::all()->keyBy('kode_posisi');
+
         $daftarPegawaiAll = Pegawai::with(['jabatanAktif', 'unitKerjaAktif'])
             ->where('is_aktif', true)
             ->orderBy('nama_lengkap')
             ->get();
 
-        // Daftar pegawai pada tabel pemetaan beserta relasi hierarkiAtasan
-        $pegawaiQuery = Pegawai::with(['jabatanAktif', 'unitKerjaAktif', 'hierarkiAtasan'])
+        $unitKerjaList = MasterUnitKerja::orderBy('nama_unit')->get();
+
+        $unitFilter = $request->get('unit_kerja_id', '');
+        $search = trim((string) $request->get('q', ''));
+
+        $query = Pegawai::with(['jabatanAktif', 'unitKerjaAktif', 'hierarkiAtasan'])
             ->where('is_aktif', true)
             ->orderBy('nama_lengkap');
 
-        if ($unitFilter) {
-            $pegawaiQuery->where('unit_kerja_aktif_id', $unitFilter);
+        if ($unitFilter !== '') {
+            $query->where('unit_kerja_aktif_id', (int) $unitFilter);
         }
 
-        if ($search) {
-            $pegawaiQuery->where(function ($q) use ($search) {
-                $q->where('nama_lengkap', 'ILIKE', "%{$search}%");
-                foreach (['nomor_induk', 'nip', 'nip_baru', 'nip_lama'] as $colNip) {
-                    if (Schema::hasColumn('pegawai', $colNip)) {
-                        $q->orWhere($colNip, 'ILIKE', "%{$search}%");
-                    }
-                }
+        if ($search !== '') {
+            $query->where(function ($sub) use ($search) {
+                $sub->where('nama_lengkap', 'ilike', "%{$search}%")
+                    ->orWhere('nomor_induk', 'ilike', "%{$search}%");
             });
         }
 
-        $pegawaiList = $pegawaiQuery->paginate(25)->withQueryString();
-
-        // Petakan nilai tersimpan dari relasi hierarkiAtasan ke atribut virtual agar view langsung terbaca
-        $pegawaiList->getCollection()->transform(function ($peg) {
-            $hierarki = $peg->hierarkiAtasan;
-            $peg->atasan_langsung_id = $hierarki->atasan_langsung_id ?? ($peg->atasan_langsung_id ?? null);
-            $peg->atasan_lanjutan_id = $hierarki->atasan_lanjutan_id ?? ($peg->atasan_lanjutan_id ?? null);
-            return $peg;
-        });
-
-        $orderUnit = Schema::hasColumn('master_unit_kerja', 'kode_unit') ? 'kode_unit' : 'nama_unit';
-        $unitKerjaList = MasterUnitKerja::orderBy($orderUnit)->get();
+        $pegawaiList = $query->paginate(20)->withQueryString();
 
         return view('administrasi.konfigurasi_approval', compact(
-            'settingGlobal',
+            'pejabatKunci',
             'daftarPegawaiAll',
-            'pegawaiList',
             'unitKerjaList',
+            'pegawaiList',
             'unitFilter',
             'search'
         ));
     }
 
+    /**
+     * Simpan Pejabat Penandatangan Akhir ke tabel pejabat_struktural_bkd
+     */
     public function updatePejabatKunci(Request $request)
     {
         $validated = $request->validate([
-            'kepala_badan_pegawai_id' => ['nullable', 'exists:pegawai,id'],
-            'sekretaris_pegawai_id'   => ['nullable', 'exists:pegawai,id'],
+            'kepala_badan_pegawai_id' => 'nullable|exists:pegawai,id',
+            'sekretaris_pegawai_id'   => 'nullable|exists:pegawai,id',
         ]);
 
-        if (class_exists(SettingApprovalGlobal::class) && Schema::hasTable('setting_approval_global')) {
-            $setting = SettingApprovalGlobal::firstOrNew([]);
-            $setting->kepala_badan_pegawai_id = $validated['kepala_badan_pegawai_id'] ?? null;
-            $setting->sekretaris_pegawai_id   = $validated['sekretaris_pegawai_id'] ?? null;
-            $setting->save();
-        } else {
-            $table = Schema::hasTable('setting_approval_global') ? 'setting_approval_global' : 'setting_approval_globals';
-            $existing = DB::table($table)->first();
-            $payload = [
-                'kepala_badan_pegawai_id' => $validated['kepala_badan_pegawai_id'] ?? null,
-                'sekretaris_pegawai_id'   => $validated['sekretaris_pegawai_id'] ?? null,
-                'updated_at'              => now(),
-            ];
-            if ($existing) {
-                DB::table($table)->where('id', $existing->id)->update($payload);
-            } else {
-                $payload['created_at'] = now();
-                DB::table($table)->insert($payload);
-            }
-        }
+        $defaults = $this->defaultPosisiPejabatKunci();
 
-        return back()->with('success', 'Konfigurasi Pejabat Kunci (Kepala Badan & Sekretaris) berhasil diperbarui.');
+        DB::transaction(function () use ($validated, $defaults) {
+            $mapping = [
+                'KEPALA_BADAN'     => $validated['kepala_badan_pegawai_id'] ?? null,
+                'SEKRETARIS_BADAN' => $validated['sekretaris_pegawai_id'] ?? null,
+            ];
+
+            foreach ($mapping as $kode => $pegawaiId) {
+                $existing = PejabatStrukturalBkd::where('kode_posisi', $kode)->first();
+                PejabatStrukturalBkd::updateOrCreate(
+                    ['kode_posisi' => $kode],
+                    [
+                        'nama_posisi'     => $existing->nama_posisi ?? $defaults[$kode]['nama_posisi'],
+                        'pegawai_id'      => !empty($pegawaiId) ? (int) $pegawaiId : null,
+                        'nomenklatur_ttd' => $existing->nomenklatur_ttd ?? $defaults[$kode]['nomenklatur_ttd'],
+                    ]
+                );
+            }
+        });
+
+        return back()->with('success', 'Konfigurasi Pejabat Penandatangan Akhir (Kepala Badan & Sekretaris) berhasil disimpan.');
     }
 
+    /**
+     * Simpan pemetaan atasan satuan ke tabel pegawai_hierarki_atasan
+     */
     public function simpanHierarkiPegawai(Request $request)
     {
         $validated = $request->validate([
-            'pegawai_id'          => ['required', 'exists:pegawai,id'],
-            'atasan_langsung_id'  => ['nullable', 'exists:pegawai,id', 'different:pegawai_id'],
-            'atasan_lanjutan_id'  => ['nullable', 'exists:pegawai,id', 'different:pegawai_id'],
-        ], [
-            'atasan_langsung_id.different' => 'Atasan Langsung tidak boleh sama dengan pegawai yang bersangkutan.',
-            'atasan_lanjutan_id.different' => 'Atasan Lanjutan tidak boleh sama dengan pegawai yang bersangkutan.',
+            'pegawai_id'          => 'required|exists:pegawai,id',
+            'atasan_eselon_4_id'  => 'nullable|exists:pegawai,id|different:pegawai_id',
+            'atasan_eselon_3_id'  => 'nullable|exists:pegawai,id|different:pegawai_id',
         ]);
 
-        $pegawai = Pegawai::findOrFail($validated['pegawai_id']);
+        $pegawai = Pegawai::with(['jabatanAktif', 'unitKerjaAktif'])->findOrFail($validated['pegawai_id']);
+        $jenisJabatan = $pegawai->jabatanAktif->jenis_jabatan ?? 'Pelaksana';
+        $kategori = $jenisJabatan === 'Fungsional' ? 'FUNGSIONAL' : 'STRUKTURAL_PELAKSANA';
 
         PegawaiHierarkiAtasan::updateOrCreate(
             ['pegawai_id' => $pegawai->id],
             [
-                'atasan_langsung_id' => $validated['atasan_langsung_id'] ?? null,
-                'atasan_lanjutan_id' => $validated['atasan_lanjutan_id'] ?? null,
+                'kategori_jabatan'   => $kategori,
+                'atasan_eselon_4_id' => !empty($validated['atasan_eselon_4_id']) ? (int) $validated['atasan_eselon_4_id'] : null,
+                'atasan_eselon_3_id' => !empty($validated['atasan_eselon_3_id']) ? (int) $validated['atasan_eselon_3_id'] : null,
+                'unit_bidang'        => $pegawai->unitKerjaAktif->nama_unit ?? null,
+                'is_active'          => true,
+                'updated_by'         => Auth::id(),
             ]
         );
 
-        return back()->with('success', "Hierarki atasan untuk {$pegawai->nama_lengkap} berhasil disimpan.");
+        return back()->with('success', 'Hierarki atasan untuk ' . $pegawai->nama_lengkap . ' berhasil diperbarui.');
     }
 
+    /**
+     * Pemetaan atasan massal dengan dukungan filter jabatan & mode timpa
+     */
     public function simpanHierarkiMassal(Request $request)
     {
         $validated = $request->validate([
-            'unit_kerja_id'        => ['required', 'exists:master_unit_kerja,id'],
-            'filter_jenis_jabatan' => ['nullable', 'in:semua,Fungsional,Pelaksana_NonASN'],
-            'atasan_langsung_id'   => ['nullable', 'exists:pegawai,id'],
-            'atasan_lanjutan_id'   => ['nullable', 'exists:pegawai,id'],
-            'mode_timpa'           => ['required', 'in:semua_unit,hanya_kosong,terpilih'],
-            'pegawai_ids'          => ['nullable', 'array'],
-            'pegawai_ids.*'        => ['exists:pegawai,id'],
+            'unit_kerja_id'        => 'nullable|exists:master_unit_kerja,id',
+            'filter_jenis_jabatan' => 'required|in:semua,Fungsional,Pelaksana_NonASN',
+            'atasan_eselon_4_id'   => 'nullable|exists:pegawai,id',
+            'atasan_eselon_3_id'   => 'nullable|exists:pegawai,id',
+            'mode_timpa'           => 'required|in:semua_unit,hanya_kosong,terpilih',
+            'pegawai_ids'          => 'nullable|array',
+            'pegawai_ids.*'        => 'exists:pegawai,id',
         ]);
 
-        $jenisJabatanFilter = $validated['filter_jenis_jabatan'] ?? 'semua';
-
-        // Jika khusus jabatan fungsional, Eselon IV dikosongkan (auto-skip langsung ke Eselon III)
-        $eselon4Id = $jenisJabatanFilter === 'Fungsional'
-            ? null
-            : ($validated['atasan_langsung_id'] ?? null);
-        $eselon3Id = $validated['atasan_lanjutan_id'] ?? null;
-
-        if ($jenisJabatanFilter === 'Fungsional' && empty($eselon3Id)) {
-            return back()->with('error', 'Untuk kelompok Jabatan Fungsional, wajib memilih Atasan Lanjutan (Eselon III / Kabid / Sekretaris).');
-        }
-
-        if (empty($eselon4Id) && empty($eselon3Id)) {
-            return back()->with('error', 'Pilih minimal satu pejabat atasan (Atasan Langsung Eselon IV atau Atasan Lanjutan Eselon III) untuk diterapkan secara massal.');
-        }
-
-        $unitKerja = MasterUnitKerja::findOrFail($validated['unit_kerja_id']);
-        $excludeIds = array_filter([$eselon4Id, $eselon3Id]);
-
-        $query = Pegawai::with('hierarkiAtasan')
-            ->where('is_aktif', true)
-            ->where('unit_kerja_aktif_id', $unitKerja->id)
-            ->when(!empty($excludeIds), fn($q) => $q->whereNotIn('id', $excludeIds));
-
-        if ($jenisJabatanFilter !== 'semua') {
-            $query->whereHas('jabatanAktif', function ($q) use ($jenisJabatanFilter) {
-                if ($jenisJabatanFilter === 'Fungsional') {
-                    $q->where('jenis_jabatan', 'Fungsional');
-                } else {
-                    $q->whereIn('jenis_jabatan', ['Pelaksana', 'Non-ASN', 'Non_ASN', 'Kontrak']);
-                }
-            });
-        }
-
         if ($validated['mode_timpa'] === 'terpilih') {
-            $selectedIds = $validated['pegawai_ids'] ?? [];
-            if (empty($selectedIds)) {
-                return back()->with('error', 'Centang minimal satu pegawai pada tabel di bawah jika memilih mode "Hanya Pegawai yang Dicentang".');
+            if (empty($validated['pegawai_ids'])) {
+                return back()->with('error', 'Pilih/centang minimal satu pegawai di tabel terlebih dahulu untuk mode "Hanya Pegawai yang Dicentang".');
             }
-            $query->whereIn('id', $selectedIds);
+            $targets = Pegawai::with(['jabatanAktif', 'unitKerjaAktif', 'hierarkiAtasan'])
+                ->whereIn('id', $validated['pegawai_ids'])
+                ->where('is_aktif', true)
+                ->get();
+        } else {
+            if (empty($validated['unit_kerja_id'])) {
+                return back()->with('error', 'Pilih Target Unit Kerja / Bidang terlebih dahulu.');
+            }
+            $query = Pegawai::with(['jabatanAktif', 'unitKerjaAktif', 'hierarkiAtasan'])
+                ->where('unit_kerja_aktif_id', (int) $validated['unit_kerja_id'])
+                ->where('is_aktif', true);
+
+            if ($validated['filter_jenis_jabatan'] === 'Fungsional') {
+                $query->whereHas('jabatanAktif', function ($q) {
+                    $q->where('jenis_jabatan', 'Fungsional');
+                });
+            } elseif ($validated['filter_jenis_jabatan'] === 'Pelaksana_NonASN') {
+                $query->whereHas('jabatanAktif', function ($q) {
+                    $q->whereIn('jenis_jabatan', ['Pelaksana', 'Non_ASN']);
+                });
+            }
+
+            $targets = $query->get();
         }
 
-        $targetPegawai = $query->get();
+        $jumlahDiproses = 0;
 
-        if ($targetPegawai->isEmpty()) {
-            return back()->with('error', "Tidak ada pegawai yang sesuai filter pada {$unitKerja->nama_unit}.");
-        }
+        DB::transaction(function () use ($targets, $validated, &$jumlahDiproses) {
+            foreach ($targets as $pegawai) {
+                $existing = $pegawai->hierarkiAtasan;
+                $jenisJabatan = $pegawai->jabatanAktif->jenis_jabatan ?? 'Pelaksana';
+                $isFungsional = $jenisJabatan === 'Fungsional';
 
-        $updatedCount = 0;
-
-        DB::transaction(function () use ($targetPegawai, $eselon4Id, $eselon3Id, $jenisJabatanFilter, $validated, &$updatedCount) {
-            foreach ($targetPegawai as $staf) {
-                $existing = $staf->hierarkiAtasan;
-                $currentEselon4 = $existing->atasan_langsung_id ?? null;
-                $currentEselon3 = $existing->atasan_lanjutan_id ?? null;
-
-                $newEselon4 = $currentEselon4;
-                $newEselon3 = $currentEselon3;
-                $changed = false;
-
-                if ($jenisJabatanFilter === 'Fungsional') {
-                    if ($currentEselon4 !== null) {
-                        $newEselon4 = null;
-                        $changed = true;
-                    }
-                } elseif ($eselon4Id && ($validated['mode_timpa'] !== 'hanya_kosong' || empty($currentEselon4))) {
-                    $newEselon4 = $eselon4Id;
-                    $changed = true;
+                if ($isFungsional) {
+                    $es4Baru = null;
+                } elseif ($validated['mode_timpa'] === 'hanya_kosong' && !empty($existing->atasan_eselon_4_id)) {
+                    $es4Baru = $existing->atasan_eselon_4_id;
+                } else {
+                    $es4Baru = !empty($validated['atasan_eselon_4_id']) && (int) $validated['atasan_eselon_4_id'] !== (int) $pegawai->id
+                        ? (int) $validated['atasan_eselon_4_id']
+                        : null;
                 }
 
-                if ($eselon3Id && ($validated['mode_timpa'] !== 'hanya_kosong' || empty($currentEselon3))) {
-                    $newEselon3 = $eselon3Id;
-                    $changed = true;
+                if ($validated['mode_timpa'] === 'hanya_kosong' && !empty($existing->atasan_eselon_3_id)) {
+                    $es3Baru = $existing->atasan_eselon_3_id;
+                } elseif (!empty($validated['atasan_eselon_3_id'])) {
+                    $es3Baru = (int) $validated['atasan_eselon_3_id'] !== (int) $pegawai->id
+                        ? (int) $validated['atasan_eselon_3_id']
+                        : null;
+                } else {
+                    $es3Baru = $existing->atasan_eselon_3_id ?? null;
                 }
 
-                if ($changed) {
-                    PegawaiHierarkiAtasan::updateOrCreate(
-                        ['pegawai_id' => $staf->id],
-                        [
-                            'atasan_langsung_id' => $newEselon4,
-                            'atasan_lanjutan_id' => $newEselon3,
-                        ]
-                    );
-                    $updatedCount++;
-                }
+                PegawaiHierarkiAtasan::updateOrCreate(
+                    ['pegawai_id' => $pegawai->id],
+                    [
+                        'kategori_jabatan'   => $isFungsional ? 'FUNGSIONAL' : 'STRUKTURAL_PELAKSANA',
+                        'atasan_eselon_4_id' => $es4Baru,
+                        'atasan_eselon_3_id' => $es3Baru,
+                        'unit_bidang'        => $pegawai->unitKerjaAktif->nama_unit ?? null,
+                        'is_active'          => true,
+                        'updated_by'         => Auth::id(),
+                    ]
+                );
+
+                $jumlahDiproses++;
             }
         });
 
-        if ($updatedCount === 0) {
-            return back()->with('error', "Tidak ada perubahan yang diterapkan (seluruh pegawai target pada {$unitKerja->nama_unit} sudah sesuai).");
-        }
-
-        return redirect()
-            ->route('administrasi.konfigurasi-approval.index', ['unit_kerja_id' => $unitKerja->id])
-            ->with('success', "Berhasil menetapkan hierarki atasan secara massal untuk {$updatedCount} pegawai pada {$unitKerja->nama_unit}.");
+        return back()->with('success', "Pemetaan atasan massal berhasil diterapkan ke {$jumlahDiproses} pegawai.");
     }
 }

@@ -74,24 +74,46 @@ class ApprovalRoutingService
     {
         return DB::transaction(function () use ($payload) {
             $modul = $payload['modul']; // MODEL_DK, CUTI, SPPD_DALAM, SPPD_LUAR, REKAP_TPP, TUGAS_BELAJAR
-            $pemohonId = $payload['pemohon_pegawai_id'];
+            $pemohonId = (int) $payload['pemohon_pegawai_id'];
             $tanggalRef = $payload['tanggal_dokumen'] ?? now()->toDateString();
 
             $hierarki = PegawaiHierarkiAtasan::where('pegawai_id', $pemohonId)->first();
             $pejabatKunci = PejabatStrukturalBkd::all()->keyBy('kode_posisi');
 
             $kasubagUmpegId = optional($pejabatKunci->get('KASUBAG_UMPEG'))->pegawai_id;
-            $sekretarisId   = optional($pejabatKunci->get('SEKRETARIS'))->pegawai_id;
+            $sekretarisId   = optional($pejabatKunci->get('SEKRETARIS_BADAN'))->pegawai_id
+                ?? optional($pejabatKunci->get('SEKRETARIS'))->pegawai_id;
             $kabanId        = optional($pejabatKunci->get('KEPALA_BADAN'))->pegawai_id;
 
             // Susun kandidat urutan pejabat sesuai aturan masing-masing modul
             $rawChain = [];
 
             if ($modul === 'MODEL_DK') {
-                // Khusus Model DK: Kasubag Umum & Kepegawaian -> Sekretaris (atau Kaban jika Sekretaris berhalangan)
-                $rawChain[] = ['label' => 'Kasubag Umum & Kepegawaian', 'pegawai_id' => $kasubagUmpegId, 'role_code' => 'KASUBAG_UMPEG'];
-                $rawChain[] = ['label' => 'Sekretaris BKD', 'pegawai_id' => $sekretarisId, 'role_code' => 'SEKRETARIS'];
-                $rawChain[] = ['label' => 'Kepala Badan Keuangan Daerah', 'pegawai_id' => $kabanId, 'role_code' => 'KEPALA_BADAN', 'only_if_prev_skipped' => true];
+                // Khusus Model DK: selalu berjenjang Kasubag Umum & Kepegawaian (Paraf) -> Sekretaris BKD (TTD Final)
+                if (!empty($kasubagUmpegId) && (int) $kasubagUmpegId !== $pemohonId) {
+                    $rawChain[] = [
+                        'label'      => 'Kasubag Umum & Kepegawaian',
+                        'pegawai_id' => (int) $kasubagUmpegId,
+                        'role_code'  => 'KASUBAG_UMPEG',
+                    ];
+                }
+
+                if (!empty($sekretarisId) && (int) $sekretarisId !== $pemohonId) {
+                    $rawChain[] = [
+                        'label'      => 'Sekretaris BKD',
+                        'pegawai_id' => (int) $sekretarisId,
+                        'role_code'  => 'SEKRETARIS',
+                    ];
+                }
+
+                if (!empty($kabanId) && (int) $kabanId !== $pemohonId) {
+                    $rawChain[] = [
+                        'label'                => 'Kepala Badan Keuangan Daerah',
+                        'pegawai_id'           => (int) $kabanId,
+                        'role_code'            => 'KEPALA_BADAN',
+                        'only_if_prev_skipped' => true,
+                    ];
+                }
             } elseif ($modul === 'CUTI') {
                 // Khusus Cuti: Fungsional langsung Eselon III -> Sekretaris -> Kaban; Struktural/Pelaksana mulai Eselon IV
                 $isFungsional = $hierarki && $hierarki->kategori_jabatan === 'FUNGSIONAL';
@@ -143,7 +165,7 @@ class ApprovalRoutingService
                 if (!empty($item['only_if_prev_skipped']) && !$sekretarisSkipped) {
                     continue;
                 }
-                // Hindari duplikasi jika atasan Eselon III ternyata adalah Sekretaris sendiri
+                // Hindari duplikasi jika pejabat yang sama sudah masuk pada langkah aktif sebelumnya
                 if (collect($evaluatedSteps)->where('approver_pegawai_id', $item['pegawai_id'])->where('status', '!=', 'SKIPPED')->isNotEmpty()) {
                     continue;
                 }

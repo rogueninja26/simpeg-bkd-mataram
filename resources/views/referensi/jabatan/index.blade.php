@@ -3,7 +3,9 @@
 @section('content')
 @php
     $fields = $config['fields'];
-    $hasField = fn($name) => in_array($name, $fields);
+    $hasField = function ($name) use ($fields) {
+        return in_array($name, $fields, true);
+    };
     $labelJenjang = [
         'Pemula' => 'Pemula', 'Terampil' => 'Terampil', 'Mahir' => 'Mahir', 'Penyelia' => 'Penyelia',
         'Ahli_Pertama' => 'Ahli Pertama', 'Ahli_Muda' => 'Ahli Muda', 'Ahli_Madya' => 'Ahli Madya', 'Ahli_Utama' => 'Ahli Utama',
@@ -105,6 +107,9 @@
                         @if($hasField('pagu_tpp_dasar'))
                             <th class="px-4 py-3 text-right">Standar Honor / Bulan</th>
                         @endif
+                        @if($hasField('kebutuhan_abk'))
+                            <th class="px-4 py-3 text-center">Kebutuhan ABK</th>
+                        @endif
                         <th class="px-4 py-3 text-center">Status</th>
                         <th class="px-4 py-3 text-right">Aksi</th>
                     </tr>
@@ -155,6 +160,13 @@
                                     Rp {{ number_format($item->pagu_tpp_dasar, 0, ',', '.') }}
                                 </td>
                             @endif
+                            @if($hasField('kebutuhan_abk'))
+                                <td class="px-4 py-3 text-center">
+                                    <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold text-xs">
+                                        {{ (int) ($item->kebutuhan_abk ?? 0) }}
+                                    </span>
+                                </td>
+                            @endif
                             <td class="px-4 py-3 text-center">
                                 @if($item->is_aktif)
                                     <span class="px-2 py-0.5 rounded-full text-xs bg-emerald-100 text-emerald-700 font-medium">Aktif</span>
@@ -174,7 +186,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="12" class="px-4 py-8 text-center text-slate-400">Belum ada data {{ $config['judul'] }}.</td>
+                            <td colspan="13" class="px-4 py-8 text-center text-slate-400">Belum ada data {{ $config['judul'] }}.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -319,6 +331,14 @@
                 </div>
             @endif
 
+            @if($hasField('kebutuhan_abk'))
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">Kebutuhan ABK (Formasi) <span class="text-red-500">*</span></label>
+                    <input type="number" name="kebutuhan_abk" id="f_kebutuhan_abk" required min="0" max="9999" value="0"
+                        placeholder="Contoh: 2" class="w-full rounded-lg border-slate-300 text-sm">
+                </div>
+            @endif
+
             <div class="flex items-center pt-1">
                 <input type="checkbox" name="is_aktif" id="f_is_aktif" value="1" checked
                     class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
@@ -344,6 +364,8 @@ function openModalCreate() {
     form.action = storeUrl;
     document.getElementById('formMethod').value = 'POST';
     document.getElementById('modalTitle').textContent = 'Tambah ' + judulJabatan;
+    const abkEl = document.getElementById('f_kebutuhan_abk');
+    if (abkEl) abkEl.value = 0;
     document.getElementById('f_is_aktif').checked = true;
     document.getElementById('modalJabatan').classList.remove('hidden');
 }
@@ -358,12 +380,18 @@ function openModalEdit(item) {
     const mapFields = [
         'kode_jabatan_bkn', 'nama_jabatan', 'eselon', 'rumpun_jabatan',
         'instansi_pembina', 'jenjang_fungsional', 'kelompok_pelaksana',
-        'kualifikasi_pendidikan_min', 'kelas_jabatan', 'pagu_tpp_dasar'
+        'kualifikasi_pendidikan_min', 'kelas_jabatan', 'pagu_tpp_dasar', 'kebutuhan_abk'
     ];
 
     mapFields.forEach(field => {
         const el = document.getElementById('f_' + field);
-        if (el) el.value = item[field] ?? '';
+        if (el) {
+            if (field === 'kebutuhan_abk') {
+                el.value = item[field] ?? 0;
+            } else {
+                el.value = item[field] ?? '';
+            }
+        }
     });
 
     document.getElementById('f_is_aktif').checked = Boolean(item.is_aktif);

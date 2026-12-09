@@ -83,14 +83,19 @@ class PenghasilanController extends Controller
             'count_cair' => (clone $summaryQuery)->where('status_pencairan', 'Cair')->count(),
         ];
 
-        $unitKerjaList = MasterUnitKerja::orderBy('kode_unit')->get();
+        $unitKerjaList = MasterUnitKerja::orderBy('nama_unit')->get();
+
+        $namaBulanPeriode = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ][$bulan] ?? (string) $bulan;
 
         // Status tiket approval REKAP_TPP per Bidang untuk periode bulan & tahun aktif
         $approvalPerBidang = ApprovalDokumen::with(['finalSigner', 'steps.approver'])
             ->where('modul', 'REKAP_TPP')
             ->where('referensi_tabel', 'master_unit_kerja')
-            ->whereYear('tanggal_dokumen', $tahun)
-            ->whereMonth('tanggal_dokumen', $bulan)
+            ->where('judul_dokumen', 'ILIKE', "%{$namaBulanPeriode} {$tahun}%")
             ->latest()
             ->get()
             ->unique('referensi_id')
@@ -221,12 +226,17 @@ class PenghasilanController extends Controller
         $unitId = (int) $validated['unit_kerja_id'];
         $unitKerja = MasterUnitKerja::findOrFail($unitId);
 
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ][$bulan] ?? (string) $bulan;
+
         // Cegah pengajuan ganda jika tiket bidang pada periode ini masih aktif atau sudah disetujui
         $existingTiket = ApprovalDokumen::where('modul', 'REKAP_TPP')
             ->where('referensi_tabel', 'master_unit_kerja')
             ->where('referensi_id', $unitId)
-            ->whereYear('tanggal_dokumen', $tahun)
-            ->whereMonth('tanggal_dokumen', $bulan)
+            ->where('judul_dokumen', 'ILIKE', "%{$namaBulan} {$tahun}%")
             ->whereIn('status', ['MENUNGGU', 'DIPROSES', 'DISETUJUI'])
             ->first();
 
@@ -257,12 +267,6 @@ class PenghasilanController extends Controller
             ->first();
 
         $pemohonId = $perwakilanPegawai->id ?? (Auth::user()->pegawai_id ?? Pegawai::value('id'));
-        $tanggalPeriode = sprintf('%04d-%02d-01', $tahun, $bulan);
-        $namaBulan = [
-            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
-            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
-            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
-        ][$bulan] ?? $bulan;
 
         $totalPegawai = $recordsBidang->count();
         $totalBersih = number_format((float) $recordsBidang->sum('nominal_bersih_cair'), 0, ',', '.');
@@ -273,7 +277,6 @@ class PenghasilanController extends Controller
             'referensi_id'       => $unitId,
             'judul_dokumen'      => "Rekap TPP {$unitKerja->nama_unit} - {$namaBulan} {$tahun} ({$totalPegawai} Pegawai • Rp {$totalBersih})",
             'pemohon_pegawai_id' => $pemohonId,
-            'tanggal_dokumen'    => $tanggalPeriode,
         ]);
 
         return redirect()
@@ -373,14 +376,19 @@ class PenghasilanController extends Controller
 
         $dataNominatif = $query->orderBy('id', 'asc')->get();
 
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ][$bulan] ?? (string) $bulan;
+
         $approvalDokumen = null;
         if ($unitId) {
             $approvalDokumen = ApprovalDokumen::with(['finalSigner', 'steps.approver'])
                 ->where('modul', 'REKAP_TPP')
                 ->where('referensi_tabel', 'master_unit_kerja')
                 ->where('referensi_id', $unitId)
-                ->whereYear('tanggal_dokumen', $tahun)
-                ->whereMonth('tanggal_dokumen', $bulan)
+                ->where('judul_dokumen', 'ILIKE', "%{$namaBulan} {$tahun}%")
                 ->latest()
                 ->first();
         }

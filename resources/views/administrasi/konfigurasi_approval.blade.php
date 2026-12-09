@@ -13,6 +13,9 @@
             ?? $p->nip_lama
             ?? '-';
     };
+
+    $kabanId = optional($pejabatKunci->get('KEPALA_BADAN'))->pegawai_id;
+    $sekbanId = optional($pejabatKunci->get('SEKRETARIS_BADAN'))->pegawai_id;
 @endphp
 
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -51,11 +54,11 @@
         </div>
     @endif
 
-    {{-- BAGIAN 1: KONFIGURASI PEJABAT KUNCI GLOBAL --}}
+    {{-- BAGIAN 1: KONFIGURASI PEJABAT KUNCI GLOBAL (pejabat_struktural_bkd) --}}
     <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <h2 class="text-base font-bold text-slate-900 mb-1">1. Pejabat Penandatangan Akhir (Kepala Badan &amp; Sekretaris BKD)</h2>
         <p class="text-xs text-slate-500 mb-4">
-            Menentukan penerima tanda tangan elektronik final untuk Cuti, SPPD Luar Daerah (Kepala Badan), SPPD Dalam Daerah, dan Rekap TPP (a.n. Kepala Badan / Sekretaris).
+            Menentukan penerima tanda tangan elektronik final untuk Cuti, SPPD Luar Daerah, Tugas Belajar (Kepala Badan), SPPD Dalam Daerah, dan Rekap TPP (a.n. Kepala Badan / Sekretaris).
         </p>
 
         <form action="{{ route('administrasi.konfigurasi-approval.pejabat') }}" method="POST" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -65,7 +68,7 @@
                 <select name="kepala_badan_pegawai_id" class="w-full rounded-xl border-slate-300 text-sm">
                     <option value="">-- Pilih Pejabat Kepala Badan --</option>
                     @foreach($daftarPegawaiAll as $p)
-                        <option value="{{ $p->id }}" {{ (string)optional($settingGlobal)->kepala_badan_pegawai_id === (string)$p->id ? 'selected' : '' }}>
+                        <option value="{{ $p->id }}" {{ (string)$kabanId === (string)$p->id ? 'selected' : '' }}>
                             {{ $p->nama_lengkap }} (NIP. {{ $getNip($p) }})
                         </option>
                     @endforeach
@@ -77,7 +80,7 @@
                 <select name="sekretaris_pegawai_id" class="w-full rounded-xl border-slate-300 text-sm">
                     <option value="">-- Pilih Pejabat Sekretaris --</option>
                     @foreach($daftarPegawaiAll as $p)
-                        <option value="{{ $p->id }}" {{ (string)optional($settingGlobal)->sekretaris_pegawai_id === (string)$p->id ? 'selected' : '' }}>
+                        <option value="{{ $p->id }}" {{ (string)$sekbanId === (string)$p->id ? 'selected' : '' }}>
                             {{ $p->nama_lengkap }} (NIP. {{ $getNip($p) }})
                         </option>
                     @endforeach
@@ -108,7 +111,7 @@
             @csrf
             <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Target Unit Kerja / Bidang</label>
-                <select name="unit_kerja_id" required class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white">
+                <select name="unit_kerja_id" class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white">
                     <option value="">-- Pilih Unit Kerja --</option>
                     @foreach($unitKerjaList as $unit)
                         <option value="{{ $unit->id }}" {{ (string)$unitFilter === (string)$unit->id ? 'selected' : '' }}>
@@ -129,7 +132,7 @@
 
             <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Atasan Langsung (Eselon IV / Kasubag)</label>
-                <select name="atasan_langsung_id" id="massalEselon4Select" class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-400">
+                <select name="atasan_eselon_4_id" id="massalEselon4Select" class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white disabled:bg-slate-100 disabled:text-slate-400">
                     <option value="">-- Tidak Ada / Langsung Eselon III --</option>
                     @foreach($daftarPegawaiAll as $p)
                         <option value="{{ $p->id }}">
@@ -141,7 +144,7 @@
 
             <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Atasan Lanjutan (Eselon III / Kabid)</label>
-                <select name="atasan_lanjutan_id" class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white">
+                <select name="atasan_eselon_3_id" class="w-full rounded-xl border-slate-300 text-xs py-2.5 bg-white">
                     <option value="">-- Tidak Diubah / Kosong --</option>
                     @foreach($daftarPegawaiAll as $p)
                         <option value="{{ $p->id }}">
@@ -213,7 +216,11 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($pegawaiList as $peg)
-                        @php $formRowId = 'form-row-' . $peg->id; @endphp
+                        @php
+                            $formRowId = 'form-row-' . $peg->id;
+                            $es4Id = optional($peg->hierarkiAtasan)->atasan_eselon_4_id;
+                            $es3Id = optional($peg->hierarkiAtasan)->atasan_eselon_3_id;
+                        @endphp
                         <tr class="hover:bg-slate-50/70">
                             <td class="px-3 py-3 text-center">
                                 <input type="checkbox"
@@ -233,11 +240,11 @@
                                 {{ optional($peg->unitKerjaAktif)->nama_unit ?? '-' }}
                             </td>
                             <td class="px-3 py-3">
-                                <select name="atasan_langsung_id" form="{{ $formRowId }}" class="w-full min-w-[200px] rounded-lg border-slate-300 text-xs py-1.5">
+                                <select name="atasan_eselon_4_id" form="{{ $formRowId }}" class="w-full min-w-[200px] rounded-lg border-slate-300 text-xs py-1.5">
                                     <option value="">-- Tidak Ada / Langsung Eselon III --</option>
                                     @foreach($daftarPegawaiAll as $cand)
                                         @if($cand->id !== $peg->id)
-                                            <option value="{{ $cand->id }}" {{ (string)$peg->atasan_langsung_id === (string)$cand->id ? 'selected' : '' }}>
+                                            <option value="{{ $cand->id }}" {{ (string)$es4Id === (string)$cand->id ? 'selected' : '' }}>
                                                 {{ $cand->nama_lengkap }} ({{ $getNip($cand) }})
                                             </option>
                                         @endif
@@ -245,11 +252,11 @@
                                 </select>
                             </td>
                             <td class="px-3 py-3">
-                                <select name="atasan_lanjutan_id" form="{{ $formRowId }}" class="w-full min-w-[200px] rounded-lg border-slate-300 text-xs py-1.5">
+                                <select name="atasan_eselon_3_id" form="{{ $formRowId }}" class="w-full min-w-[200px] rounded-lg border-slate-300 text-xs py-1.5">
                                     <option value="">-- Tidak Ada --</option>
                                     @foreach($daftarPegawaiAll as $cand)
                                         @if($cand->id !== $peg->id)
-                                            <option value="{{ $cand->id }}" {{ (string)$peg->atasan_lanjutan_id === (string)$cand->id ? 'selected' : '' }}>
+                                            <option value="{{ $cand->id }}" {{ (string)$es3Id === (string)$cand->id ? 'selected' : '' }}>
                                                 {{ $cand->nama_lengkap }} ({{ $getNip($cand) }})
                                             </option>
                                         @endif

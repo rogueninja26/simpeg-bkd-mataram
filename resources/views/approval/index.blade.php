@@ -24,10 +24,10 @@
         <div>
             <h1 class="font-headline-sm text-2xl font-bold text-on-surface flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary text-[28px]">approval_delegation</span>
-                Pusat Approval & TTE Elektronik
+                Pusat Approval &amp; TTE Elektronik
             </h1>
             <p class="font-body-sm text-sm text-on-surface-variant mt-1">
-                Otorisasi paraf berjenjang dan tanda tangan elektronik berbasis password & verifikasi QR Code.
+                Otorisasi paraf berjenjang dan tanda tangan elektronik berbasis password &amp; verifikasi QR Code.
             </p>
         </div>
 
@@ -43,6 +43,24 @@
             </select>
         </form>
     </div>
+
+    {{-- NOTIFIKASI SUKSES / ERROR OTORISASI --}}
+    @if(session('success'))
+        <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between">
+            <span>{{ session('success') }}</span>
+            <button type="button" onclick="this.parentElement.remove()" class="text-emerald-700 font-bold">&times;</button>
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+            <ul class="list-disc list-inside text-xs space-y-0.5">
+                @foreach($errors->all() as $err)
+                    <li>{{ $err }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     {{-- TABEL ANTREAN MENUNGGU PARAF / TTD --}}
     <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-sm overflow-hidden">
@@ -60,9 +78,9 @@
             <table class="w-full text-sm text-left border-collapse">
                 <thead>
                     <tr class="border-b border-outline-variant/40 text-xs uppercase text-on-surface-variant bg-surface-container-low/50">
-                        <th class="py-3.5 px-5">Tiket & Dokumen</th>
+                        <th class="py-3.5 px-5">Tiket &amp; Dokumen</th>
                         <th class="py-3.5 px-5">Pemohon</th>
-                        <th class="py-3.5 px-5">Alur Paraf & TTD</th>
+                        <th class="py-3.5 px-5">Alur Paraf &amp; TTD</th>
                         <th class="py-3.5 px-5 text-right">Otorisasi</th>
                     </tr>
                 </thead>
@@ -70,7 +88,7 @@
                     @forelse($inbox as $doc)
                         @php
                             $activeStep = $doc->steps->firstWhere('status', 'ACTIVE');
-                            $isMyTurn = $activeStep && ($activeStep->approver_pegawai_id === $userPegawaiId);
+                            $isMyTurn = $activeStep && $userPegawaiId && ((int) $activeStep->approver_pegawai_id === (int) $userPegawaiId);
                         @endphp
                         <tr class="hover:bg-surface-container-high/40 transition-colors">
                             <td class="py-4 px-5 align-top">
@@ -89,7 +107,7 @@
                             </td>
                             <td class="py-4 px-5 align-top">
                                 <div class="font-medium text-on-surface">{{ $doc->pemohon->nama_lengkap ?? $doc->pemohon->nama ?? '-' }}</div>
-                                <div class="text-xs text-on-surface-variant font-tabular-data">NIP. {{ $doc->pemohon->nip ?? '-' }}</div>
+                                <div class="text-xs text-on-surface-variant font-tabular-data">NIP. {{ $doc->pemohon->nomor_induk ?? $doc->pemohon->nip ?? '-' }}</div>
                             </td>
                             <td class="py-4 px-5 align-top">
                                 <div class="flex flex-col gap-1.5">
@@ -179,7 +197,7 @@
                         <th class="py-3 px-5">Dokumen</th>
                         <th class="py-3 px-5">Pemohon</th>
                         <th class="py-3 px-5">Penandatangan Akhir</th>
-                        <th class="py-3 px-5 text-right">Status & QR</th>
+                        <th class="py-3 px-5 text-right">Status &amp; QR</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-outline-variant/30">
@@ -253,7 +271,7 @@
                 <template x-if="modalMode === 'approve'">
                     <div>
                         <label class="block text-xs font-medium text-on-surface-variant mb-1">Catatan Paraf / TTD (Opsional)</label>
-                        <textarea name="catatan" rows="2" placeholder="Contoh: Data keluarga telah sesuai berkas fisik..."
+                        <textarea name="catatan" rows="2" placeholder="Contoh: Data telah sesuai ketentuan..."
                                   class="w-full rounded-xl border border-outline-variant bg-surface text-sm p-2.5"></textarea>
                     </div>
                 </template>
@@ -283,7 +301,7 @@
                     <button type="submit"
                             :class="modalMode === 'approve' ? 'bg-primary text-on-primary' : 'bg-error text-on-error'"
                             class="px-5 py-2 rounded-xl text-xs font-semibold shadow-sm hover:opacity-90"
-                            x-text="modalMode === 'approve' ? 'Verifikasi & Proses' : 'Tolak Dokumen'">
+                            x-text="modalMode === 'approve' ? 'Verifikasi &amp; Proses' : 'Tolak Dokumen'">
                     </button>
                 </div>
             </form>

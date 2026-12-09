@@ -12,6 +12,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -29,9 +30,32 @@ class ModelDkController extends Controller
         return in_array($this->getNormalizedRole(), ['superadmin', 'operatorkepegawaian', 'pegawai']);
     }
 
+    private function verifyPengajuTte(Request $request, ?string $passphrase): void
+    {
+        if (empty($passphrase)) {
+            throw ValidationException::withMessages([
+                'passphrase_tte' => 'Passphrase / Kata Sandi TTE pengaju wajib diisi sebelum mengajukan dokumen.',
+            ]);
+        }
+
+        $user = Auth::user();
+        $valid = false;
+        if (!empty($user->pin_tte) && Hash::check($passphrase, $user->pin_tte)) {
+            $valid = true;
+        } elseif (!empty($user->password) && Hash::check($passphrase, $user->password)) {
+            $valid = true;
+        }
+
+        if (!$valid) {
+            throw ValidationException::withMessages([
+                'passphrase_tte' => 'Passphrase / Kata Sandi TTE pengaju tidak sesuai dengan akun login Anda.',
+            ]);
+        }
+    }
+
     private function validateModelDkRequest(Request $request): void
     {
-        $request->validate([
+        $rules = [
             'tahun_berlaku'      => 'required|integer|min:2020|max:2100',
             'tgl_pengajuan'      => 'required|date',
             'agama'              => 'required|in:ISLAM,KRISTEN,KATOLIK,HINDU,BUDDHA,KHONGHUCU',
@@ -45,6 +69,15 @@ class ModelDkController extends Controller
             'keluarga_items.*.tgl_perkawinan' => 'nullable|date',
             'keluarga_items.*.tgl_cerai'      => 'nullable|date',
             'keluarga_items.*.tgl_wafat'      => 'nullable|date',
+        ];
+
+        if ($request->input('aksi_submit') === 'ajukan') {
+            $rules['passphrase_tte'] = 'required|string|min:6';
+        }
+
+        $request->validate($rules, [
+            'passphrase_tte.required' => 'Passphrase / Kata Sandi TTE pengaju wajib diisi untuk menandatangani dokumen sebelum masuk approval.',
+            'passphrase_tte.min'      => 'Passphrase / Kata Sandi TTE minimal 6 karakter.',
         ]);
 
         $items = collect($request->input('keluarga_items', []))
@@ -79,10 +112,6 @@ class ModelDkController extends Controller
         }
     }
 
-    /**
-     * Helper terpusat untuk mengirim dokumen Model DK ke Unified Approval Engine
-     * tanpa membuat tiket ganda jika tiket MENUNGGU / DIPROSES / DISETUJUI sudah ada.
-     */
     private function dispatchToUnifiedApproval(PengajuanModelDk $pengajuan, Pegawai $pegawai, ApprovalRoutingService $routingService): ApprovalDokumen
     {
         $existing = ApprovalDokumen::where('modul', 'MODEL_DK')
@@ -160,12 +189,19 @@ class ModelDkController extends Controller
                 $q->where('eselon', 'ILIKE', '%III%');
             })->get();
 
+        $cetakMeta = [
+            'dicetak_oleh'  => optional($user->pegawai)->nama_lengkap ?? ($user->name ?? $user->username ?? 'Sistem'),
+            'nip_pencetak'  => optional($user->pegawai)->nomor_induk ?? ($user->username ?? '-'),
+            'waktu_cetak'   => now()->timezone('Asia/Makassar')->format('d-m-Y H:i:s') . ' WITA',
+        ];
+
         return view('model_dk.index', compact(
             'daftarModelDk',
             'pegawaiList',
             'currentPegawai',
             'pejabatEselon4',
-            'pejabatEselon3'
+            'pejabatEselon3',
+            'cetakMeta'
         ));
     }
 
@@ -263,9 +299,14 @@ class ModelDkController extends Controller
 
         $this->validateModelDkRequest($request);
 
+        $isAjukan = $request->input('aksi_submit') === 'ajukan';
+        if ($isAjukan) {
+            $this->verifyPengajuTte($request, $request->input('passphrase_tte'));
+        }
+
         $tiketCreated = null;
 
-        DB::transaction(function () use ($request, $pegawaiId, $user, $routingService, &$tiketCreated) {
+        DB::transaction(function () use ($request, $pegawaiId, $user, $routingService, $isAjukan, &$tiketCreated) {
             $pegawai = Pegawai::findOrFail($pegawaiId);
 
             $pegawai->update([
@@ -280,7 +321,13 @@ class ModelDkController extends Controller
                 $filePath = $request->file('file_bukti')->store('dokumen_model_dk', 'public');
             }
 
-            $snapshot = [
+            $ttePengajuMeta = $isAjukan ? [
+                'tte_pengaju_verified_at' => now()->timezone('Asia/Makassar')->toDateTimeString(),
+                'tte_pengaju_oleh'        => $user->id,
+                'tte_pengaju_hash'        => substr(hash('sha256', $user->id . '|' . $pegawai->id . '|' . now()->timestamp), 0, 16),
+            ] : [];
+
+            $snapshot = array_merge([
                 'nama_lengkap'       => $request->input('nama_lengkap'),
                 'nip'                => $request->input('nip'),
                 'tempat_lahir'       => $request->input('tempat_lahir'),
@@ -300,9 +347,8 @@ class ModelDkController extends Controller
                 'tmt_kgb_berikutnya' => $request->input('tmt_kgb_berikutnya'),
                 'alamat_domisili'    => $request->input('alamat_domisili'),
                 'nip_pasangan'       => $request->input('nip_pasangan_utama'),
-            ];
+            ], $ttePengajuMeta);
 
-            $isAjukan   = $request->input('aksi_submit') === 'ajukan';
             $statusAwal = $isAjukan ? 'Diajukan' : 'Draft';
 
             $pengajuan = PengajuanModelDk::create([
@@ -325,7 +371,7 @@ class ModelDkController extends Controller
         });
 
         $pesan = $tiketCreated
-            ? "Dokumen Model DK berhasil diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
+            ? "Dokumen Model DK berhasil ditandatangani pengaju & diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
             : 'Dokumen Model DK berhasil disimpan sebagai Draft.';
 
         return redirect()->route('model-dk.index')->with('success', $pesan);
@@ -349,9 +395,14 @@ class ModelDkController extends Controller
 
         $this->validateModelDkRequest($request);
 
+        $isAjukan = $request->input('aksi_submit') === 'ajukan';
+        if ($isAjukan) {
+            $this->verifyPengajuTte($request, $request->input('passphrase_tte'));
+        }
+
         $tiketCreated = null;
 
-        DB::transaction(function () use ($request, $pengajuan, $routingService, &$tiketCreated) {
+        DB::transaction(function () use ($request, $pengajuan, $routingService, $isAjukan, &$tiketCreated) {
             $pegawai = Pegawai::findOrFail($pengajuan->pegawai_id);
 
             $pegawai->update([
@@ -368,7 +419,13 @@ class ModelDkController extends Controller
                 $pengajuan->file_bukti_path = $request->file('file_bukti')->store('dokumen_model_dk', 'public');
             }
 
-            $snapshot = [
+            $ttePengajuMeta = $isAjukan ? [
+                'tte_pengaju_verified_at' => now()->timezone('Asia/Makassar')->toDateTimeString(),
+                'tte_pengaju_oleh'        => Auth::id(),
+                'tte_pengaju_hash'        => substr(hash('sha256', Auth::id() . '|' . $pegawai->id . '|' . now()->timestamp), 0, 16),
+            ] : [];
+
+            $snapshot = array_merge($pengajuan->snapshot_pegawai_json ?? [], [
                 'nama_lengkap'       => $request->input('nama_lengkap'),
                 'nip'                => $request->input('nip'),
                 'tempat_lahir'       => $request->input('tempat_lahir'),
@@ -388,9 +445,8 @@ class ModelDkController extends Controller
                 'tmt_kgb_berikutnya' => $request->input('tmt_kgb_berikutnya'),
                 'alamat_domisili'    => $request->input('alamat_domisili'),
                 'nip_pasangan'       => $request->input('nip_pasangan_utama'),
-            ];
+            ], $ttePengajuMeta);
 
-            $isAjukan   = $request->input('aksi_submit') === 'ajukan';
             $statusBaru = $isAjukan ? 'Diajukan' : $pengajuan->status_approval;
 
             $pengajuan->update([
@@ -412,20 +468,26 @@ class ModelDkController extends Controller
         });
 
         $pesan = $tiketCreated
-            ? "Perubahan Model DK berhasil diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
+            ? "Perubahan Model DK berhasil ditandatangani pengaju & diajukan ke Pusat Approval (Tiket: {$tiketCreated->nomor_tiket})."
             : 'Perubahan Model DK berhasil disimpan.';
 
         return redirect()->route('model-dk.index')->with('success', $pesan);
     }
 
-    /**
-     * Endpoint tombol "Ajukan Approval" dari tabel daftar Model DK (Draft / Ditolak -> Pusat Approval).
-     */
-    public function ajukanApproval($id, ApprovalRoutingService $routingService)
+    public function ajukanApproval(Request $request, $id, ApprovalRoutingService $routingService)
     {
         if (!$this->canModify()) {
             abort(403, 'Akses ditolak.');
         }
+
+        $request->validate([
+            'passphrase_tte' => 'required|string|min:6',
+        ], [
+            'passphrase_tte.required' => 'Passphrase / Kata Sandi TTE pengaju wajib diisi sebelum mengajukan approval.',
+            'passphrase_tte.min'      => 'Passphrase / Kata Sandi TTE minimal 6 karakter.',
+        ]);
+
+        $this->verifyPengajuTte($request, $request->input('passphrase_tte'));
 
         $pengajuan = PengajuanModelDk::with('pegawai')->findOrFail($id);
 
@@ -433,14 +495,21 @@ class ModelDkController extends Controller
             return back()->with('error', 'Dokumen ini sedang diproses atau sudah disetujui.');
         }
 
+        $snapshot = array_merge($pengajuan->snapshot_pegawai_json ?? [], [
+            'tte_pengaju_verified_at' => now()->timezone('Asia/Makassar')->toDateTimeString(),
+            'tte_pengaju_oleh'        => Auth::id(),
+            'tte_pengaju_hash'        => substr(hash('sha256', Auth::id() . '|' . $pengajuan->id . '|' . now()->timestamp), 0, 16),
+        ]);
+
         $tiket = $this->dispatchToUnifiedApproval($pengajuan, $pengajuan->pegawai, $routingService);
 
         $pengajuan->update([
-            'status_approval'   => 'Diajukan',
-            'catatan_penolakan' => null,
+            'snapshot_pegawai_json' => $snapshot,
+            'status_approval'       => 'Diajukan',
+            'catatan_penolakan'     => null,
         ]);
 
-        return back()->with('success', "Dokumen Model DK berhasil diteruskan ke Pusat Approval (Tiket: {$tiket->nomor_tiket}).");
+        return back()->with('success', "Dokumen Model DK berhasil ditandatangani pengaju & diteruskan ke Pusat Approval (Tiket: {$tiket->nomor_tiket}).");
     }
 
     private function syncKeluargaDanDetail(PengajuanModelDk $pengajuan, int $pegawaiId, Request $request)

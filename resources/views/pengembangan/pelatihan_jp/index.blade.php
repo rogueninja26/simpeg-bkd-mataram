@@ -3,6 +3,12 @@
 @section('title', 'Rekapitulasi Pelatihan & Logbook 20 JP ASN')
 
 @section('content')
+@php
+    $userRole = Auth::user()->role->nama_role ?? 'Pegawai';
+    $canPrintNominatif = in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan'], true);
+    $isOperatorOrAdmin = in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian'], true);
+@endphp
+
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" x-data="pelatihanJpApp()">
     {{-- Header --}}
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
@@ -21,13 +27,17 @@
                     @endfor
                 </select>
             </form>
-            <a href="{{ route('pengembangan.jp.cetak_nominatif', ['tahun' => $tahun]) }}" target="_blank"
-               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-sm transition">
-                <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                </svg>
-                Cetak Nominatif IP ASN
-            </a>
+
+            @if($canPrintNominatif)
+                <a href="{{ route('pengembangan.jp.cetak_nominatif', ['tahun' => $tahun]) }}" target="_blank"
+                   class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-sm transition">
+                    <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    Cetak Nominatif IP ASN
+                </a>
+            @endif
+
             <button @click="modalTambah = true"
                     class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -71,13 +81,15 @@
            class="px-4 py-2.5 text-sm font-semibold border-b-2 transition {{ $tab === 'logbook' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700' }}">
             Logbook Sertifikat Pelatihan
         </a>
-        <a href="{{ route('pengembangan.jp.index', ['tahun' => $tahun, 'tab' => 'rekap-ip-asn']) }}"
-           class="px-4 py-2.5 text-sm font-semibold border-b-2 transition {{ $tab === 'rekap-ip-asn' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700' }}">
-            Rekapitulasi 20 JP & Skor IP ASN Pegawai
-        </a>
+        @if($canPrintNominatif)
+            <a href="{{ route('pengembangan.jp.index', ['tahun' => $tahun, 'tab' => 'rekap-ip-asn']) }}"
+               class="px-4 py-2.5 text-sm font-semibold border-b-2 transition {{ $tab === 'rekap-ip-asn' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700' }}">
+                Rekapitulasi 20 JP & Skor IP ASN Pegawai
+            </a>
+        @endif
     </div>
 
-    @if($tab === 'logbook')
+    @if($tab === 'logbook' || !$canPrintNominatif)
         {{-- Filter Logbook --}}
         <form method="GET" action="{{ route('pengembangan.jp.index') }}" class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm mb-6">
             <input type="hidden" name="tahun" value="{{ $tahun }}">
@@ -159,7 +171,7 @@
                                     </span>
                                 </td>
                                 <td class="px-4 py-3.5 text-right space-x-1">
-                                    @if($item->status_verifikasi === 'MENUNGGU' && in_array(Auth::user()->role->nama_role ?? '', ['SuperAdmin', 'Operator_Kepegawaian']))
+                                    @if($item->status_verifikasi === 'MENUNGGU' && $isOperatorOrAdmin)
                                         <form method="POST" action="{{ route('pengembangan.jp.verifikasi', $item->id) }}" class="inline">
                                             @csrf
                                             @method('PATCH')
@@ -169,13 +181,15 @@
                                             </button>
                                         </form>
                                     @endif
-                                    <form method="POST" action="{{ route('pengembangan.jp.destroy', $item->id) }}" class="inline" onsubmit="return confirm('Hapus catatan sertifikat JP ini?')">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 text-xs hover:bg-rose-50">
-                                            Hapus
-                                        </button>
-                                    </form>
+                                    @if($isOperatorOrAdmin || $item->status_verifikasi !== 'TERVERIFIKASI')
+                                        <form method="POST" action="{{ route('pengembangan.jp.destroy', $item->id) }}" class="inline" onsubmit="return confirm('Hapus catatan sertifikat JP ini?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 text-xs hover:bg-rose-50">
+                                                Hapus
+                                            </button>
+                                        </form>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
@@ -193,7 +207,7 @@
             </div>
         </div>
     @else
-        {{-- TAB 2: REKAPITULASI 20 JP & SKOR IP ASN PER PEGAWAI --}}
+        {{-- TAB 2: REKAPITULASI 20 JP & SKOR IP ASN PER PEGAWAI (Hanya SuperAdmin, Operator_Kepegawaian, Pimpinan) --}}
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
@@ -265,12 +279,19 @@
                 @csrf
                 <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1">Pegawai ASN</label>
-                    <select name="pegawai_id" required class="w-full rounded-xl border-slate-300 text-sm">
-                        <option value="">-- Pilih Pegawai --</option>
-                        @foreach($pegawaiList as $p)
-                            <option value="{{ $p->id }}">{{ $p->nama_lengkap ?? $p->nama }} ({{ $p->status_kepegawaian ?? 'PNS' }})</option>
-                        @endforeach
-                    </select>
+                    @if($userRole === 'Pegawai' && Auth::user()->pegawai)
+                        <input type="hidden" name="pegawai_id" value="{{ Auth::user()->pegawai->id }}">
+                        <input type="text" readonly
+                               value="{{ Auth::user()->pegawai->nama_lengkap }} ({{ Auth::user()->pegawai->status_kepegawaian ?? 'PNS' }})"
+                               class="w-full rounded-xl border-slate-300 bg-slate-100 text-sm text-slate-700 font-semibold">
+                    @else
+                        <select name="pegawai_id" required class="w-full rounded-xl border-slate-300 text-sm">
+                            <option value="">-- Pilih Pegawai --</option>
+                            @foreach($pegawaiList as $p)
+                                <option value="{{ $p->id }}">{{ $p->nama_lengkap ?? $p->nama }} ({{ $p->status_kepegawaian ?? 'PNS' }})</option>
+                            @endforeach
+                        </select>
+                    @endif
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

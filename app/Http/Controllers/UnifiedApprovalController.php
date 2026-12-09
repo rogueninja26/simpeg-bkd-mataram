@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ApprovalDokumen;
 use App\Models\ApprovalStep;
+use App\Models\Pegawai;
 use App\Models\PengajuanCutiIzin;
 use App\Models\RekapPenghasilanBulanan;
 use App\Services\CutiPresensiService;
@@ -15,10 +16,31 @@ use Illuminate\Support\Facades\Schema;
 
 class UnifiedApprovalController extends Controller
 {
+    private function resolveUserPegawaiId($user): ?int
+    {
+        if (!$user) {
+            return null;
+        }
+        if (!empty($user->pegawai_id)) {
+            return (int) $user->pegawai_id;
+        }
+        $pegawaiId = Pegawai::where('user_id', $user->id)->value('id');
+        return $pegawaiId ? (int) $pegawaiId : null;
+    }
+
+    private function resolveDokumen($dokumen): ApprovalDokumen
+    {
+        if ($dokumen instanceof ApprovalDokumen) {
+            return $dokumen;
+        }
+
+        return ApprovalDokumen::findOrFail($dokumen);
+    }
+
     public function index(Request $request)
     {
         $user = auth()->user();
-        $userPegawaiId = $user->pegawai_id ?? null;
+        $userPegawaiId = $this->resolveUserPegawaiId($user);
         $userRole = $user->role->nama_role ?? '';
 
         $inboxQuery = ApprovalDokumen::with(['pemohon', 'steps.approver'])
@@ -44,14 +66,17 @@ class UnifiedApprovalController extends Controller
         return view('approval.index', compact('inbox', 'riwayat', 'userPegawaiId'));
     }
 
-    public function approveStep(Request $request, ApprovalDokumen $dokumen)
+    public function approveStep(Request $request, $dokumen)
     {
+        $dokumen = $this->resolveDokumen($dokumen);
+
         $request->validate([
             'password' => 'required|string',
             'catatan'  => 'nullable|string|max:500',
         ]);
 
         $user = auth()->user();
+        $userPegawaiId = $this->resolveUserPegawaiId($user);
         $hashedPassword = $user->password ?? $user->password_hash ?? '';
 
         if (!Hash::check($request->password, $hashedPassword)) {
@@ -62,7 +87,7 @@ class UnifiedApprovalController extends Controller
             ->where('status', 'ACTIVE')
             ->firstOrFail();
 
-        if ($activeStep->approver_pegawai_id !== ($user->pegawai_id ?? null)) {
+        if ((int) $activeStep->approver_pegawai_id !== (int) $userPegawaiId) {
             abort(403, 'Anda bukan pejabat yang berwenang pada tahap persetujuan saat ini.');
         }
 
@@ -214,14 +239,17 @@ class UnifiedApprovalController extends Controller
             : 'Paraf berhasil dibubuhkan dan dokumen diteruskan ke pejabat berikutnya.');
     }
 
-    public function rejectStep(Request $request, ApprovalDokumen $dokumen)
+    public function rejectStep(Request $request, $dokumen)
     {
+        $dokumen = $this->resolveDokumen($dokumen);
+
         $request->validate([
             'password'          => 'required|string',
             'catatan_penolakan' => 'required|string|max:500',
         ]);
 
         $user = auth()->user();
+        $userPegawaiId = $this->resolveUserPegawaiId($user);
         $hashedPassword = $user->password ?? $user->password_hash ?? '';
 
         if (!Hash::check($request->password, $hashedPassword)) {
@@ -232,7 +260,7 @@ class UnifiedApprovalController extends Controller
             ->where('status', 'ACTIVE')
             ->firstOrFail();
 
-        if ($activeStep->approver_pegawai_id !== ($user->pegawai_id ?? null)) {
+        if ((int) $activeStep->approver_pegawai_id !== (int) $userPegawaiId) {
             abort(403, 'Anda bukan pejabat yang berwenang pada tahap persetujuan saat ini.');
         }
 

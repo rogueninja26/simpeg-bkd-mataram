@@ -101,7 +101,47 @@ class KenaikanPangkatController extends Controller
             ];
         });
 
-        $golonganList = MasterGolongan::orderBy('id')->get();
+        // Urutkan Golongan berdasarkan hierarki resmi BKN (I/a -> IV/e untuk PNS, lalu Golongan PPPK I -> XVII)
+        $golonganList = MasterGolongan::orderByRaw("
+            CASE kode_golongan
+                WHEN 'I/a'   THEN 1
+                WHEN 'I/b'   THEN 2
+                WHEN 'I/c'   THEN 3
+                WHEN 'I/d'   THEN 4
+                WHEN 'II/a'  THEN 5
+                WHEN 'II/b'  THEN 6
+                WHEN 'II/c'  THEN 7
+                WHEN 'II/d'  THEN 8
+                WHEN 'III/a' THEN 9
+                WHEN 'III/b' THEN 10
+                WHEN 'III/c' THEN 11
+                WHEN 'III/d' THEN 12
+                WHEN 'IV/a'  THEN 13
+                WHEN 'IV/b'  THEN 14
+                WHEN 'IV/c'  THEN 15
+                WHEN 'IV/d'  THEN 16
+                WHEN 'IV/e'  THEN 17
+                WHEN 'I'     THEN 101
+                WHEN 'II'    THEN 102
+                WHEN 'III'   THEN 103
+                WHEN 'IV'    THEN 104
+                WHEN 'V'     THEN 105
+                WHEN 'VI'    THEN 106
+                WHEN 'VII'   THEN 107
+                WHEN 'VIII'  THEN 108
+                WHEN 'IX'    THEN 109
+                WHEN 'X'     THEN 110
+                WHEN 'XI'    THEN 111
+                WHEN 'XII'   THEN 112
+                WHEN 'XIII'  THEN 113
+                WHEN 'XIV'   THEN 114
+                WHEN 'XV'    THEN 115
+                WHEN 'XVI'   THEN 116
+                WHEN 'XVII'  THEN 117
+                ELSE 999
+            END ASC
+        ")->orderBy('kode_golongan', 'asc')->get();
+
         $aturanJenjangMap = $this->getAllAturanJenjangMap();
 
         $tahunSekarang = now()->year;
@@ -280,7 +320,6 @@ class KenaikanPangkatController extends Controller
 
             $record->update($validated);
 
-            // Jika jalur Fungsional, sinkronkan ulang akumulasi PAK + tanggal proyeksi BKN
             if ($record->jalur_kp === 'FUNGSIONAL') {
                 $this->kpService->sinkronisasiAkDanProyeksi($record);
             }
@@ -291,9 +330,6 @@ class KenaikanPangkatController extends Controller
         return redirect()->route('monitoring.kp.index')->with('success', 'Riwayat Kenaikan Pangkat berhasil diperbarui.');
     }
 
-    /**
-     * Simpan entri Logbook PAK Fungsional (Tahunan maupun Proporsional Bulanan e-Kinerja)
-     */
     public function storePak(Request $request, $id)
     {
         $riwayatPangkat = RiwayatPangkat::findOrFail($id);
@@ -358,9 +394,6 @@ class KenaikanPangkatController extends Controller
         return redirect()->route('monitoring.kp.index')->with('success', 'Perolehan PAK berhasil ditambahkan dan proyeksi KP telah diperbarui.');
     }
 
-    /**
-     * Hapus entri Logbook PAK Fungsional & hitung ulang proyeksi
-     */
     public function destroyPak($pakId)
     {
         $pak = RiwayatPakFungsional::findOrFail($pakId);
@@ -380,9 +413,6 @@ class KenaikanPangkatController extends Controller
         return redirect()->route('monitoring.kp.index')->with('success', 'Entri PAK berhasil dihapus dan akumulasi AK diperbarui.');
     }
 
-    /**
-     * Update cepat checklist kesiapan Rumah Jabatan / Ukom / SK Jenjang JF
-     */
     public function updateKesiapanJenjang(Request $request, $id)
     {
         $record = RiwayatPangkat::findOrFail($id);

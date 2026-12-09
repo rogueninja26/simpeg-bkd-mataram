@@ -15,19 +15,20 @@ class MasterJabatanController extends Controller
                 'enum' => 'Struktural',
                 'judul' => 'Jabatan Struktural',
                 'subjudul' => 'Jabatan Pimpinan Tinggi (JPT), Administrator, dan Pengawas yang memimpin unit kerja.',
-                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'eselon', 'kelas_jabatan', 'is_aktif'],
+                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'eselon', 'kelas_jabatan', 'kebutuhan_abk', 'is_aktif'],
                 'rules' => [
                     'kode_jabatan_bkn' => 'nullable|string|max:30',
                     'nama_jabatan' => 'required|string|max:150',
                     'eselon' => 'required|in:II.a,II.b,III.a,III.b,IV.a,IV.b',
                     'kelas_jabatan' => 'required|integer|min:8|max:15',
+                    'kebutuhan_abk' => 'required|integer|min:0|max:9999',
                 ],
             ],
             'fungsional' => [
                 'enum' => 'Fungsional',
                 'judul' => 'Jabatan Fungsional',
                 'subjudul' => 'Jabatan teknis berdasarkan keahlian dan keterampilan tertentu sesuai jenjang karier BKN.',
-                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'rumpun_jabatan', 'instansi_pembina', 'jenjang_fungsional', 'kelas_jabatan', 'is_aktif'],
+                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'rumpun_jabatan', 'instansi_pembina', 'jenjang_fungsional', 'kelas_jabatan', 'kebutuhan_abk', 'is_aktif'],
                 'rules' => [
                     'kode_jabatan_bkn' => 'nullable|string|max:30',
                     'nama_jabatan' => 'required|string|max:150',
@@ -35,30 +36,33 @@ class MasterJabatanController extends Controller
                     'instansi_pembina' => 'required|string|max:150',
                     'jenjang_fungsional' => 'required|in:Pemula,Terampil,Mahir,Penyelia,Ahli_Pertama,Ahli_Muda,Ahli_Madya,Ahli_Utama',
                     'kelas_jabatan' => 'required|integer|min:5|max:14',
+                    'kebutuhan_abk' => 'required|integer|min:0|max:9999',
                 ],
             ],
             'pelaksana' => [
                 'enum' => 'Pelaksana',
                 'judul' => 'Jabatan Pelaksana',
                 'subjudul' => 'Jabatan administrasi dan operasional teknis sesuai nomenklatur KemenPAN-RB.',
-                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'kelompok_pelaksana', 'kualifikasi_pendidikan_min', 'kelas_jabatan', 'is_aktif'],
+                'fields' => ['kode_jabatan_bkn', 'nama_jabatan', 'kelompok_pelaksana', 'kualifikasi_pendidikan_min', 'kelas_jabatan', 'kebutuhan_abk', 'is_aktif'],
                 'rules' => [
                     'kode_jabatan_bkn' => 'nullable|string|max:30',
                     'nama_jabatan' => 'required|string|max:150',
                     'kelompok_pelaksana' => 'required|in:Klerek,Operator,Teknisi',
                     'kualifikasi_pendidikan_min' => 'required|in:SD,SMP,SMA_SMK,D3,D4_S1,S2,S3',
                     'kelas_jabatan' => 'required|integer|min:1|max:7',
+                    'kebutuhan_abk' => 'required|integer|min:0|max:9999',
                 ],
             ],
             'non-asn' => [
                 'enum' => 'Non_ASN',
                 'judul' => 'Jabatan Non-ASN',
                 'subjudul' => 'Posisi penugasan bagi Tenaga Kontrak (SPK) dan PPPK Paruh Waktu beserta standar honorariumnya.',
-                'fields' => ['nama_jabatan', 'kualifikasi_pendidikan_min', 'pagu_tpp_dasar', 'is_aktif'],
+                'fields' => ['nama_jabatan', 'kualifikasi_pendidikan_min', 'pagu_tpp_dasar', 'kebutuhan_abk', 'is_aktif'],
                 'rules' => [
                     'nama_jabatan' => 'required|string|max:150',
                     'kualifikasi_pendidikan_min' => 'required|in:SD,SMP,SMA_SMK,D3,D4_S1,S2,S3',
                     'pagu_tpp_dasar' => 'required|numeric|min:0',
+                    'kebutuhan_abk' => 'required|integer|min:0|max:9999',
                 ],
             ],
         ];
@@ -100,6 +104,7 @@ class MasterJabatanController extends Controller
         $config = $this->getKonfigurasiJenis($jenis);
         $validated = $request->validate($config['rules']);
         $validated['jenis_jabatan'] = $config['enum'];
+        $validated['kebutuhan_abk'] = isset($validated['kebutuhan_abk']) ? (int) $validated['kebutuhan_abk'] : 0;
         $validated['is_aktif'] = $request->boolean('is_aktif', true);
 
         MasterJabatan::create($validated);
@@ -114,6 +119,9 @@ class MasterJabatanController extends Controller
         $jabatan = MasterJabatan::where('jenis_jabatan', $config['enum'])->findOrFail($id);
 
         $validated = $request->validate($config['rules']);
+        if (isset($validated['kebutuhan_abk'])) {
+            $validated['kebutuhan_abk'] = (int) $validated['kebutuhan_abk'];
+        }
         $validated['is_aktif'] = $request->boolean('is_aktif', false);
 
         $jabatan->update($validated);
