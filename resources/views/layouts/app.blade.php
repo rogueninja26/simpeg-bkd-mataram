@@ -48,14 +48,17 @@
         ];
 
         $notif = $smartNotifications ?? [
-            'total'          => 0,
-            'count_approval' => 0,
-            'count_tempo'    => 0,
-            'count_info'     => 0,
-            'approval_items' => collect(),
-            'tempo_items'    => collect(),
-            'info_items'     => collect(),
+            'total'               => 0,
+            'count_approval'      => 0,
+            'count_tempo'         => 0,
+            'count_info'          => 0,
+            'has_approval_red_dot'=> false,
+            'approval_items'      => collect(),
+            'tempo_items'         => collect(),
+            'info_items'          => collect(),
         ];
+
+        $hasApprovalRedDot = !empty($notif['has_approval_red_dot']) || (($notif['count_approval'] ?? 0) > 0);
 
         $toneClasses = [
             'danger'  => 'bg-error-container text-on-error-container',
@@ -65,6 +68,8 @@
             'info'    => 'bg-secondary-container text-on-secondary-container',
         ];
 
+        $isDashboardRoute = request()->routeIs('*.dashboard') || request()->routeIs('dashboard');
+        $dashboardTingkat = request('tingkat', 'semua');
         $isMonitoringRoute = request()->routeIs('monitoring.*');
         $isPengembanganRoute = request()->routeIs('pengembangan.*');
         $isJabatanRoute = request()->routeIs('referensi.jabatan.*');
@@ -101,19 +106,33 @@
             <!-- Navigasi Dinamis Berdasarkan Peran -->
             <nav class="px-space-sm flex flex-col gap-space-xs pb-space-md">
 
-                {{-- 1. MENU DASHBOARD (Semua Peran) --}}
-                <a href="{{ route('dashboard') }}"
-                   class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('*.dashboard') || request()->routeIs('dashboard') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                    <span class="material-symbols-outlined text-[20px]">analytics</span>
-                    <span class="truncate">Dashboard & Bezetting</span>
-                </a>
+                {{-- 1. MENU DASHBOARD & BEZETTING (Sub-menu Bidang & Subbidang) --}}
+                @if($userRole !== 'Pegawai')
+                    <div class="flex flex-col gap-1">
+                        <button type="button" onclick="toggleDashboardMenu()"
+                                class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isDashboardRoute ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <div class="flex items-center gap-space-sm min-w-0">
+                                <span class="material-symbols-outlined text-[20px]">analytics</span>
+                                <span class="truncate">Dashboard &amp; Bezetting</span>
+                            </div>
+                            <span id="dashboard-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 shrink-0 {{ $isDashboardRoute ? 'rotate-180' : '' }}">expand_more</span>
+                        </button>
+
+                        <div id="dashboard-submenu" class="{{ $isDashboardRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
+                            <a href="{{ route('dashboard') }}"
+                               class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ $isDashboardRoute && $dashboardTingkat === 'semua' && !request('unit_id') ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                                <span class="truncate">&bull; Semua Unit / Rekap BKD</span>
+                            </a>
+                        </div>
+                    </div>
+                @endif
 
                 {{-- 2. MENU PENGELOLAAN KEPEGAWAIAN (SuperAdmin, Operator_Kepegawaian, Pimpinan) --}}
                 @if(in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']))
                     <a href="{{ route('pegawai.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('pegawai.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('pegawai.index', 'pegawai.store', 'pegawai.update', 'pegawai.archive', 'pegawai.restore', 'pegawai.force-delete', 'pegawai.efile.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">badge</span>
-                        <span class="truncate">Data Induk & e-File</span>
+                        <span class="truncate">Data Induk &amp; e-File</span>
                     </a>
 
                     {{-- Dropdown / Sub-menu Monitoring Kontrak, KGB & KP --}}
@@ -122,7 +141,7 @@
                                 class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isMonitoringRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                             <div class="flex items-center gap-space-sm min-w-0">
                                 <span class="material-symbols-outlined text-[20px]">event_upcoming</span>
-                                <span class="truncate">Kontrak, KGB & KP</span>
+                                <span class="truncate">Kontrak, KGB &amp; KP</span>
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
                                 @if($alerts['total'] > 0)
@@ -137,7 +156,7 @@
                         <div id="monitoring-submenu" class="{{ $isMonitoringRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
                             <a href="{{ route('monitoring.kontrak.index') }}"
                                class="flex items-center justify-between px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('monitoring.kontrak.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Kontrak Kerja</span>
+                                <span class="truncate">&bull; Kontrak Kerja</span>
                                 @if($alerts['kontrak'] > 0)
                                     <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {{ request()->routeIs('monitoring.kontrak.*') ? 'bg-on-primary text-primary' : 'bg-error-container text-on-error-container' }}">
                                         {{ $alerts['kontrak'] }}
@@ -147,7 +166,7 @@
 
                             <a href="{{ route('monitoring.kgb.index') }}"
                                class="flex items-center justify-between px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('monitoring.kgb.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Monitoring KGB</span>
+                                <span class="truncate">&bull; Monitoring KGB</span>
                                 @if($alerts['kgb'] > 0)
                                     <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {{ request()->routeIs('monitoring.kgb.*') ? 'bg-on-primary text-primary' : 'bg-error-container text-on-error-container' }}">
                                         {{ $alerts['kgb'] }}
@@ -157,7 +176,7 @@
 
                             <a href="{{ route('monitoring.kp.index') }}"
                                class="flex items-center justify-between px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('monitoring.kp.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Kenaikan Pangkat</span>
+                                <span class="truncate">&bull; Kenaikan Pangkat</span>
                                 @if($alerts['kp'] > 0)
                                     <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {{ request()->routeIs('monitoring.kp.*') ? 'bg-on-primary text-primary' : 'bg-error-container text-on-error-container' }}">
                                         {{ $alerts['kp'] }}
@@ -168,28 +187,52 @@
                     </div>
                 @endif
 
-                {{-- 3. MENU LAYANAN MANDIRI PEGAWAI (Khusus Pegawai) --}}
+                {{-- 3. MENU LAYANAN MANDIRI PEGAWAI (Khusus Pegawai - Dipilah per Status Kepegawaian) --}}
                 @if($userRole === 'Pegawai')
-                    <a href="#"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all">
+                    @php
+                        $statusPegawai = strtoupper(trim((string) ($user->pegawai->status_kepegawaian ?? '')));
+                        $isPnsGroup = in_array($statusPegawai, ['PNS', 'CPNS'], true);
+                        $isKontrakGroup = in_array($statusPegawai, [
+                            'PPPK_PENUH',
+                            'PPPK_PARUH',
+                            'PPPK',
+                            'PPPK PENUH WAKTU',
+                            'PPPK PARUH WAKTU',
+                            'KONTRAK',
+                            'NON-ASN',
+                            'NON ASN',
+                            'PJLP',
+                            'HONORER',
+                        ], true);
+                    @endphp
+
+                    <a href="{{ route('pegawai.profil-saya') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('pegawai.profil-saya*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">folder_shared</span>
-                        <span class="truncate">Profil & e-File Saya</span>
+                        <span class="truncate">Profil &amp; e-File Saya</span>
                     </a>
-                    <a href="{{ route('monitoring.kontrak.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kontrak.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">description</span>
-                        <span class="truncate">Riwayat Kontrak Saya</span>
-                    </a>
-                    <a href="{{ route('monitoring.kgb.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kgb.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">trending_up</span>
-                        <span class="truncate">Riwayat KGB Saya</span>
-                    </a>
-                    <a href="{{ route('monitoring.kp.index') }}"
-                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kp.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">military_tech</span>
-                        <span class="truncate">Riwayat Pangkat Saya</span>
-                    </a>
+
+                    @if($isKontrakGroup)
+                        <a href="{{ route('monitoring.kontrak.index') }}"
+                           class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kontrak.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="material-symbols-outlined text-[20px]">description</span>
+                            <span class="truncate">Riwayat Kontrak Saya</span>
+                        </a>
+                    @endif
+
+                    @if($isPnsGroup)
+                        <a href="{{ route('monitoring.kgb.index') }}"
+                           class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kgb.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="material-symbols-outlined text-[20px]">trending_up</span>
+                            <span class="truncate">Riwayat KGB Saya</span>
+                        </a>
+                        <a href="{{ route('monitoring.kp.index') }}"
+                           class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('monitoring.kp.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="material-symbols-outlined text-[20px]">military_tech</span>
+                            <span class="truncate">Riwayat Pangkat Saya</span>
+                        </a>
+                    @endif
+
                     <a href="{{ route('penghasilan.slip-saya') }}"
                        class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('penghasilan.slip-saya', 'penghasilan.show') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">receipt_long</span>
@@ -201,7 +244,7 @@
                 <a href="{{ route('cuti-presensi.index') }}"
                    class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('cuti-presensi.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                     <span class="material-symbols-outlined text-[20px]">date_range</span>
-                    <span class="truncate">Cuti, Izin & Presensi</span>
+                    <span class="truncate">Cuti, Izin &amp; Presensi</span>
                 </a>
 
                 <a href="{{ route('sppd.index') }}"
@@ -216,13 +259,13 @@
                     <span class="truncate">Daftar Keluarga (Model DK)</span>
                 </a>
 
-                {{-- Dropdown / Sub-menu Pengembangan Kompetensi (Tugas Belajar & Logbook 20 JP IP ASN) --}}
+                {{-- Dropdown / Sub-menu Pengembangan Kompetensi --}}
                 <div class="flex flex-col gap-1">
                     <button type="button" onclick="togglePengembanganMenu()"
                             class="w-full flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ $isPengembanganRoute ? 'bg-secondary-container text-on-secondary-container font-semibold' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <div class="flex items-center gap-space-sm min-w-0">
                             <span class="material-symbols-outlined text-[20px]">school</span>
-                            <span class="truncate">Kompetensi & IP ASN</span>
+                            <span class="truncate">Kompetensi &amp; IP ASN</span>
                         </div>
                         <span id="pengembangan-chevron" class="material-symbols-outlined text-[18px] transition-transform duration-200 shrink-0 {{ $isPengembanganRoute ? 'rotate-180' : '' }}">expand_more</span>
                     </button>
@@ -230,17 +273,22 @@
                     <div id="pengembangan-submenu" class="{{ $isPengembanganRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
                         <a href="{{ route('pengembangan.tubel.index') }}"
                            class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('pengembangan.tubel.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                            <span class="truncate">• Tugas Belajar & PG</span>
+                            <span class="truncate">&bull; Tugas Belajar &amp; PG</span>
                         </a>
 
                         <a href="{{ route('pengembangan.jp.index') }}"
                            class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('pengembangan.jp.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                            <span class="truncate">• Pelatihan & 20 JP</span>
+                            <span class="truncate">&bull; Pelatihan &amp; 20 JP</span>
+                        </a>
+
+                        <a href="{{ route('pengembangan.pendidikan.index') }}"
+                           class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('pengembangan.pendidikan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                            <span class="truncate">&bull; Riwayat Pendidikan</span>
                         </a>
                     </div>
                 </div>
 
-                {{-- MENU PUSAT APPROVAL TERPADU (Tampil untuk Pejabat / Atasan yang Memiliki Bawahan) --}}
+                {{-- MENU PUSAT APPROVAL TERPADU --}}
                 @if(!empty($canAccessApproval) && $canAccessApproval)
                     <a href="{{ route('approval.index') }}"
                        class="flex items-center justify-between px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('approval.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
@@ -249,7 +297,8 @@
                             <span class="truncate">Pusat Approval</span>
                         </div>
                         @if(($activeApprovalCount ?? 0) > 0)
-                            <span class="px-1.5 py-0.5 rounded-full font-label-sm text-[10px] font-bold shrink-0 {{ request()->routeIs('approval.*') ? 'bg-on-primary text-primary' : 'bg-error text-on-error' }}">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full font-label-sm text-[10px] font-bold shrink-0 {{ request()->routeIs('approval.*') ? 'bg-on-primary text-primary' : 'bg-error text-on-error' }}">
+                                <span class="w-1.5 h-1.5 rounded-full {{ request()->routeIs('approval.*') ? 'bg-red-600' : 'bg-white' }}"></span>
                                 {{ $activeApprovalCount > 99 ? '99+' : $activeApprovalCount }}
                             </span>
                         @endif
@@ -261,7 +310,7 @@
                     <a href="{{ route('penghasilan.index') }}"
                        class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('penghasilan.index', 'penghasilan.show') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">payments</span>
-                        <span class="truncate">Rekap TPP & Honorarium</span>
+                        <span class="truncate">Rekap TPP &amp; Honorarium</span>
                     </a>
                 @endif
 
@@ -285,22 +334,22 @@
                         <div id="jabatan-submenu" class="{{ $isJabatanRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
                             <a href="{{ route('referensi.jabatan.index', 'struktural') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/struktural') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Jabatan Struktural</span>
+                                <span class="truncate">&bull; Jabatan Struktural</span>
                             </a>
 
                             <a href="{{ route('referensi.jabatan.index', 'fungsional') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/fungsional') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Jabatan Fungsional</span>
+                                <span class="truncate">&bull; Jabatan Fungsional</span>
                             </a>
 
                             <a href="{{ route('referensi.jabatan.index', 'pelaksana') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/pelaksana') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Jabatan Pelaksana</span>
+                                <span class="truncate">&bull; Jabatan Pelaksana</span>
                             </a>
 
                             <a href="{{ route('referensi.jabatan.index', 'non-asn') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->is('referensi/jabatan/non-asn') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Jabatan Non-ASN</span>
+                                <span class="truncate">&bull; Jabatan Non-ASN</span>
                             </a>
                         </div>
                     </div>
@@ -319,17 +368,17 @@
                         <div id="tpp-submenu" class="{{ $isTppRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
                             <a href="{{ route('referensi.tpp.kelas.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.kelas.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Pagu TPP per Kelas</span>
+                                <span class="truncate">&bull; Pagu TPP per Kelas</span>
                             </a>
 
                             <a href="{{ route('referensi.tpp.komponen.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.komponen.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Komponen & Persentase</span>
+                                <span class="truncate">&bull; Komponen &amp; Persentase</span>
                             </a>
 
                             <a href="{{ route('referensi.tpp.potongan.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.tpp.potongan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Ketentuan Potongan</span>
+                                <span class="truncate">&bull; Ketentuan Potongan</span>
                             </a>
                         </div>
                     </div>
@@ -348,20 +397,27 @@
                         <div id="organisasi-submenu" class="{{ $isOrganisasiRoute ? 'flex' : 'hidden' }} flex-col gap-1 pl-4 pr-1 py-1">
                             <a href="{{ route('referensi.organisasi.unit-kerja.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.unit-kerja.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Master Unit Kerja</span>
+                                <span class="truncate">&bull; Master Unit Kerja</span>
                             </a>
 
                             <a href="{{ route('referensi.organisasi.golongan.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.golongan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Master Golongan ASN</span>
+                                <span class="truncate">&bull; Master Golongan ASN</span>
                             </a>
 
                             <a href="{{ route('referensi.organisasi.pola-kerja.index') }}"
                                class="flex items-center px-space-md py-2 rounded-lg font-label-md text-label-md transition-all {{ request()->routeIs('referensi.organisasi.pola-kerja.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
-                                <span class="truncate">• Master Pola Kerja</span>
+                                <span class="truncate">&bull; Master Pola Kerja</span>
                             </a>
                         </div>
                     </div>
+
+                    {{-- Menu Master Pendidikan --}}
+                    <a href="{{ route('referensi.pendidikan.index') }}"
+                       class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('referensi.pendidikan.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">menu_book</span>
+                        <span class="truncate">Master Pendidikan</span>
+                    </a>
                 @endif
 
                 {{-- 7. MENU ADMINISTRASI SISTEM (SuperAdmin & Operator_Kepegawaian) --}}
@@ -386,7 +442,7 @@
                         <a href="{{ route('admin.users.index') }}"
                            class="flex items-center gap-space-sm px-space-md py-space-sm rounded-xl font-label-lg text-label-lg transition-all {{ request()->routeIs('admin.users.*') ? 'bg-primary-container text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface' }}">
                             <span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>
-                            <span class="truncate">Manajemen Akun & Peran</span>
+                            <span class="truncate">Manajemen Akun &amp; Peran</span>
                         </a>
 
                         <a href="{{ route('admin.audit-logs.index') }}"
@@ -445,8 +501,16 @@
                                 title="Pusat Notifikasi & Peringatan SIMPEG"
                                 class="relative p-2 rounded-xl text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex items-center justify-center">
                             <span class="material-symbols-outlined text-[22px]">notifications</span>
-                            @if($notif['total'] > 0)
-                                <span class="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-error text-on-error font-label-sm text-[10px] font-bold shadow-sm">
+
+                            {{-- Titik merah utama muncul jika ada tugas/antrean approval yang belum selesai --}}
+                            @if($hasApprovalRedDot)
+                                <span title="Ada tugas approval yang belum selesai"
+                                      class="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75"></span>
+                                    <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600 ring-2 ring-white"></span>
+                                </span>
+                            @elseif($notif['total'] > 0)
+                                <span class="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-amber-500 text-white font-label-sm text-[10px] font-bold shadow-sm">
                                     {{ $notif['total'] > 99 ? '99+' : $notif['total'] }}
                                 </span>
                             @endif
@@ -463,27 +527,38 @@
                                         Peran: {{ str_replace('_', ' ', $userRole) }}
                                     </p>
                                 </div>
-                                <span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-[11px] font-bold">
-                                    {{ $notif['total'] }} Pemberitahuan
-                                </span>
+                                @if($hasApprovalRedDot)
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-label-sm text-[11px] font-bold">
+                                        <span class="w-2 h-2 rounded-full bg-red-600"></span>
+                                        {{ $notif['count_approval'] }} Tugas Pending
+                                    </span>
+                                @else
+                                    <span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary font-label-sm text-[11px] font-bold">
+                                        {{ $notif['total'] }} Pemberitahuan
+                                    </span>
+                                @endif
                             </div>
 
                             <!-- 3 Tab Navigasi Cepat -->
                             <div class="grid grid-cols-3 divide-x divide-outline-variant/30 bg-surface-container-lowest border-b border-outline-variant/30 text-center">
                                 <button type="button" onclick="switchNotifTab('notif-tab-approval')" id="btn-notif-tab-approval"
-                                        class="notif-tab-btn py-2.5 px-2 bg-primary-container/15 text-primary font-semibold transition-colors">
-                                    <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_approval'] }}</span>
-                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Approval & Tugas</span>
+                                        class="notif-tab-btn relative py-2.5 px-2 bg-primary-container/15 text-primary font-semibold transition-colors">
+                                    @if($hasApprovalRedDot)
+                                        <span title="Tugas approval belum selesai"
+                                              class="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-red-600 ring-2 ring-white"></span>
+                                    @endif
+                                    <span class="block font-tabular-data text-sm font-bold {{ $hasApprovalRedDot ? 'text-red-600' : '' }}">{{ $notif['count_approval'] }}</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Approval &amp; Tugas</span>
                                 </button>
                                 <button type="button" onclick="switchNotifTab('notif-tab-tempo')" id="btn-notif-tab-tempo"
                                         class="notif-tab-btn py-2.5 px-2 text-on-surface-variant hover:bg-surface-container-high transition-colors">
                                     <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_tempo'] }}</span>
-                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Jatuh Tempo & JP</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Jatuh Tempo &amp; JP</span>
                                 </button>
                                 <button type="button" onclick="switchNotifTab('notif-tab-info')" id="btn-notif-tab-info"
                                         class="notif-tab-btn py-2.5 px-2 text-on-surface-variant hover:bg-surface-container-high transition-colors">
                                     <span class="block font-tabular-data text-sm font-bold">{{ $notif['count_info'] }}</span>
-                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Info & Status</span>
+                                    <span class="block font-label-sm text-[10px] uppercase tracking-wide">Info &amp; Status</span>
                                 </button>
                             </div>
 
@@ -491,7 +566,8 @@
                             <div id="notif-tab-approval" class="notif-tab-panel max-h-80 overflow-y-auto divide-y divide-outline-variant/20">
                                 @forelse($notif['approval_items'] as $item)
                                     <a href="{{ $item['url'] }}" class="flex items-start gap-3 p-3.5 hover:bg-surface-container-high/60 transition-colors">
-                                        <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $toneClasses[$item['tone']] ?? $toneClasses['primary'] }}">
+                                        <span class="mt-1.5 w-2.5 h-2.5 rounded-full bg-red-600 shrink-0"></span>
+                                        <span class="mt-0.5 px-2 py-0.5 rounded-md font-label-sm text-[10px] font-bold shrink-0 {{ $toneClasses[$item['tone']] ?? $toneClasses['danger'] }}">
                                             {{ $item['badge'] }}
                                         </span>
                                         <div class="flex-1 min-w-0">
@@ -502,7 +578,7 @@
                                                 {{ $item['subtitle'] }}
                                             </p>
                                         </div>
-                                        <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[10px] font-semibold bg-surface-container-high text-on-surface-variant">
+                                        <span class="shrink-0 px-2 py-0.5 rounded-full font-tabular-data text-[10px] font-semibold bg-red-50 text-red-700">
                                             {{ $item['time_tag'] }}
                                         </span>
                                     </a>
@@ -576,7 +652,7 @@
                                 @if(!empty($canAccessApproval) && $canAccessApproval)
                                     <a href="{{ route('approval.index') }}" class="font-label-md text-primary font-semibold hover:underline">Pusat Approval</a>
                                 @else
-                                    <a href="{{ route('cuti-presensi.index') }}" class="font-label-md text-primary font-semibold hover:underline">Cuti & Presensi</a>
+                                    <a href="{{ route('cuti-presensi.index') }}" class="font-label-md text-primary font-semibold hover:underline">Cuti &amp; Presensi</a>
                                 @endif
                                 <a href="{{ route('pengembangan.jp.index') }}" class="font-label-md text-primary font-semibold hover:underline">Logbook 20 JP</a>
                                 @if($userRole === 'Pegawai')
@@ -591,7 +667,7 @@
                     <div class="h-6 w-px bg-outline-variant"></div>
 
                     <!-- Info Pengguna -->
-                    <div class="flex items-center gap-space-sm">
+                    <a href="{{ route('pegawai.profil-saya') }}" title="Buka Profil &amp; e-File Saya" class="flex items-center gap-space-sm hover:opacity-85 transition-opacity">
                         <div class="flex flex-col text-right hidden md:flex">
                             <span class="font-label-md text-label-md text-on-surface font-semibold truncate max-w-[160px]">{{ $namaLengkap }}</span>
                             <span class="font-label-sm text-label-sm text-on-surface-variant font-tabular-data">NIP. {{ $nipDisplay }}</span>
@@ -599,7 +675,7 @@
                         <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shadow-sm text-on-primary font-label-sm">
                             {{ strtoupper(substr($namaLengkap, 0, 1)) }}
                         </div>
-                    </div>
+                    </a>
 
                     <!-- Tombol Logout -->
                     <form method="POST" action="{{ route('logout') }}" class="m-0">
@@ -648,6 +724,16 @@
         function toggleSidebar() {
             const sidebar = document.getElementById('sidebar');
             sidebar.classList.toggle('-translate-x-full');
+        }
+
+        function toggleDashboardMenu() {
+            const submenu = document.getElementById('dashboard-submenu');
+            const chevron = document.getElementById('dashboard-chevron');
+            if (submenu && chevron) {
+                submenu.classList.toggle('hidden');
+                submenu.classList.toggle('flex');
+                chevron.classList.toggle('rotate-180');
+            }
         }
 
         function toggleMonitoringMenu() {

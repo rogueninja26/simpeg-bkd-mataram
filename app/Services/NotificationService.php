@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\ApprovalDokumen;
-use App\Models\ApprovalStep;
 use App\Models\AuditLog;
 use App\Models\HariLibur;
 use App\Models\Pegawai;
@@ -28,14 +27,15 @@ class NotificationService
     public static function getForUser(?User $user): array
     {
         $empty = [
-            'total'          => 0,
-            'count_approval' => 0,
-            'count_tempo'    => 0,
-            'count_info'     => 0,
-            'approval_items' => collect(),
-            'tempo_items'    => collect(),
-            'info_items'     => collect(),
-            'monitoring'     => [
+            'total'                => 0,
+            'count_approval'       => 0,
+            'count_tempo'          => 0,
+            'count_info'           => 0,
+            'has_approval_red_dot' => false,
+            'approval_items'       => collect(),
+            'tempo_items'          => collect(),
+            'info_items'           => collect(),
+            'monitoring'           => [
                 'total'   => 0,
                 'kontrak' => 0,
                 'kgb'     => 0,
@@ -91,31 +91,70 @@ class NotificationService
         }
 
         // =====================================================================
-        // B. TAB 1: ANTREAN APPROVAL & VERIFIKASI TUGAS
+        // B. TAB 1: ANTREAN APPROVAL & VERIFIKASI TUGAS (WAJIB TITIK MERAH)
         // =====================================================================
-        if ($pegawaiId && Schema::hasTable('approval_steps')) {
-            $activeSteps = ApprovalStep::with(['dokumen.pemohon'])
-                ->where('approver_pegawai_id', $pegawaiId)
-                ->where('status', 'ACTIVE')
-                ->whereHas('dokumen', function ($q) {
-                    $q->whereIn('status', ['MENUNGGU', 'DIPROSES']);
-                })
-                ->orderByDesc('id')
+        if (Schema::hasTable('approval_steps') && Schema::hasTable('approval_dokumen')) {
+            $qSteps = DB::table('approval_steps as s')
+                ->join('approval_dokumen as d', 's.approval_dokumen_id', '=', 'd.id')
+                ->select(
+                    'd.id as dok_id',
+                    'd.nomor_tiket',
+                    'd.modul',
+                    'd.judul_dokumen',
+                    'd.status as dok_status',
+                    'd.current_step_order',
+                    'd.current_approver_pegawai_id',
+                    'd.created_at as dok_created_at',
+                    DB::raw('MIN(s.id) as step_id'),
+                    DB::raw('MIN(s.peran_label) as peran_label')
+                )
+                ->whereIn(DB::raw("UPPER(TRIM(COALESCE(s.status, '')))"), ['ACTIVE', 'MENUNGGU', 'PENDING', 'WAITING'])
+                ->whereIn(DB::raw("UPPER(TRIM(COALESCE(d.status, '')))"), ['MENUNGGU', 'DIPROSES', 'PENDING', 'ACTIVE'])
+                ->where(function ($stepFilter) {
+                    $stepFilter->whereNull('d.current_step_order')
+                        ->orWhereColumn('s.step_order', 'd.current_step_order');
+                });
+
+            if ($pegawaiId && !in_array($roleName, ['SuperAdmin'], true)) {
+                $qSteps->where(function ($sub) use ($pegawaiId) {
+                    $sub->where('s.approver_pegawai_id', $pegawaiId)
+                        ->orWhere('d.current_approver_pegawai_id', $pegawaiId);
+                });
+            }
+
+            $activeSteps = $qSteps
+                ->groupBy(
+                    'd.id',
+                    'd.nomor_tiket',
+                    'd.modul',
+                    'd.judul_dokumen',
+                    'd.status',
+                    'd.current_step_order',
+                    'd.current_approver_pegawai_id',
+                    'd.created_at'
+                )
+                ->orderByDesc('d.id')
                 ->limit(15)
                 ->get();
 
             foreach ($activeSteps as $step) {
-                $dok = $step->dokumen;
-                if (!$dok) {
-                    continue;
+                $waktuTag = 'Baru';
+                if (!empty($step->dok_created_at)) {
+                    try {
+                        $waktuTag = Carbon::parse($step->dok_created_at)->diffForHumans(null, true);
+                    } catch (\Exception $e) {
+                        $waktuTag = 'Baru';
+                    }
                 }
+
                 $approvalItems->push([
-                    'badge'    => str_replace('_', ' ', $dok->modul),
-                    'tone'     => 'primary',
-                    'title'    => $dok->judul_dokumen,
-                    'subtitle' => 'Tiket ' . $dok->nomor_tiket . ' • Menunggu ' . ($step->peran_label ?? 'Persetujuan Anda'),
-                    'time_tag' => $dok->created_at ? $dok->created_at->diffForHumans(null, true) : 'Baru',
-                    'url'      => route('approval.index', ['modul' => $dok->modul]),
+                    'badge'    => str_replace('_', ' ', $step->modul ?? 'APPROVAL'),
+                    'tone'     => 'danger',
+                    'red_dot'  => true,
+                    'title'    => $step->judul_dokumen ?? ('Tiket ' . ($step->nomor_tiket ?? '')),
+                    'subtitle' => 'Tiket ' . ($step->nomor_tiket ?? '-') . ' • Menunggu ' . ($step->peran_label ?? 'Persetujuan Anda'),
+                    'time_tag' => $waktuTag,
+                    'url'      => route('approval.index', ['modul' => $step->modul ?? '']),
                 ]);
             }
         }
@@ -127,7 +166,8 @@ class NotificationService
                 if ($pendingEfile > 0) {
                     $approvalItems->push([
                         'badge'    => 'E-FILE',
-                        'tone'     => 'warning',
+                        'tone'     => 'danger',
+                        'red_dot'  => true,
                         'title'    => "{$pendingEfile} Dokumen e-File Menunggu Verifikasi",
                         'subtitle' => 'Berkas digital unggahan pegawai perlu diperiksa keabsahannya.',
                         'time_tag' => 'Perlu Cek',
@@ -143,7 +183,8 @@ class NotificationService
                 if ($pendingTubel > 0) {
                     $approvalItems->push([
                         'badge'    => 'TUBEL',
-                        'tone'     => 'primary',
+                        'tone'     => 'danger',
+                        'red_dot'  => true,
                         'title'    => "{$pendingTubel} Pengajuan Tugas Belajar / Pencantuman Gelar",
                         'subtitle' => 'Menunggu verifikasi kelayakan & penerbitan SK.',
                         'time_tag' => 'Antrean',
@@ -159,7 +200,8 @@ class NotificationService
                 if ($pendingJp > 0) {
                     $approvalItems->push([
                         'badge'    => '20 JP',
-                        'tone'     => 'warning',
+                        'tone'     => 'danger',
+                        'red_dot'  => true,
                         'title'    => "{$pendingJp} Sertifikat Pelatihan (IP ASN) Belum Diverifikasi",
                         'subtitle' => 'Logbook pengembangan kompetensi pegawai menunggu validasi JP.',
                         'time_tag' => 'Verifikasi',
@@ -382,14 +424,15 @@ class NotificationService
         $countInfo     = $infoItems->count();
 
         return [
-            'total'          => $countApproval + $countTempo + $countInfo,
-            'count_approval' => $countApproval,
-            'count_tempo'    => $countTempo,
-            'count_info'     => $countInfo,
-            'approval_items' => $approvalItems,
-            'tempo_items'    => $tempoItems,
-            'info_items'     => $infoItems,
-            'monitoring'     => $monitoringAlerts,
+            'total'                => $countApproval + $countTempo + $countInfo,
+            'count_approval'       => $countApproval,
+            'count_tempo'          => $countTempo,
+            'count_info'           => $countInfo,
+            'has_approval_red_dot' => $countApproval > 0,
+            'approval_items'       => $approvalItems,
+            'tempo_items'          => $tempoItems,
+            'info_items'           => $infoItems,
+            'monitoring'           => $monitoringAlerts,
         ];
     }
 }
