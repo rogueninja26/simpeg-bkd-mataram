@@ -24,7 +24,7 @@ class UnifiedApprovalController extends Controller
         if (!empty($user->pegawai_id)) {
             return (int) $user->pegawai_id;
         }
-        $pegawaiId = Pegawai::where('user_id', $user->id)->value('id');
+        $pegawaiId = Pegawai::where('user_id',$user->id)->value('id');
         return $pegawaiId ? (int) $pegawaiId : null;
     }
 
@@ -39,25 +39,24 @@ class UnifiedApprovalController extends Controller
 
     public function index(Request $request)
     {
-        $user = auth()->user();
-        $userPegawaiId = $this->resolveUserPegawaiId($user);
-        $userRole = $user->role->nama_role ?? '';
+        $user = auth()->user();$userPegawaiId = $this->resolveUserPegawaiId($user);
+        $userRole =$user->role->nama_role ?? '';
 
         $inboxQuery = ApprovalDokumen::with(['pemohon', 'steps.approver'])
             ->whereIn('status', ['MENUNGGU', 'DIPROSES'])
-            ->when($request->modul, fn($q) => $q->where('modul', $request->modul))
+            ->when($request->modul, fn($q) => $q->where('modul',$request->modul))
             ->latest();
 
         if (!in_array($userRole, ['SuperAdmin', 'Pimpinan'])) {
-            $inboxQuery->where('current_approver_pegawai_id', $userPegawaiId ?: 0);
+            $inboxQuery->where('current_approver_pegawai_id',$userPegawaiId ?: 0);
         }
 
-        $inbox = $inboxQuery->paginate(15)->withQueryString();
+        $inbox =$inboxQuery->paginate(15)->withQueryString();
 
         $riwayat = ApprovalDokumen::with(['pemohon', 'finalSigner', 'steps.approver'])
             ->whereIn('status', ['DISETUJUI', 'DITOLAK'])
             ->when(!in_array($userRole, ['SuperAdmin', 'Operator_Kepegawaian', 'Pimpinan']), function ($q) use ($userPegawaiId) {
-                $q->whereHas('steps', fn($s) => $s->where('approver_pegawai_id', $userPegawaiId ?: 0));
+                $q->whereHas('steps', fn($s) => $s->where('approver_pegawai_id',$userPegawaiId ?: 0));
             })
             ->latest()
             ->limit(15)
@@ -66,7 +65,7 @@ class UnifiedApprovalController extends Controller
         return view('approval.index', compact('inbox', 'riwayat', 'userPegawaiId'));
     }
 
-    public function approveStep(Request $request, $dokumen)
+    public function approveStep(Request $request,$dokumen)
     {
         $dokumen = $this->resolveDokumen($dokumen);
 
@@ -76,49 +75,44 @@ class UnifiedApprovalController extends Controller
         ]);
 
         $user = auth()->user();
-        $userPegawaiId = $this->resolveUserPegawaiId($user);
-        $hashedPassword = $user->password ?? $user->password_hash ?? '';
+        $userPegawaiId =$this->resolveUserPegawaiId($user);$hashedPassword = $user->password ?? $user->password_hash ?? '';
 
-        if (!Hash::check($request->password, $hashedPassword)) {
+        if (!Hash::check($request->password,$hashedPassword)) {
             return back()->withErrors(['password' => 'Password akun tidak sesuai. Otorisasi paraf/tanda tangan dibatalkan.']);
         }
 
-        $activeStep = ApprovalStep::where('approval_dokumen_id', $dokumen->id)
+        $activeStep = ApprovalStep::where('approval_dokumen_id',$dokumen->id)
             ->where('status', 'ACTIVE')
             ->firstOrFail();
 
-        if ((int) $activeStep->approver_pegawai_id !== (int) $userPegawaiId) {
+        if ((int) $activeStep->approver_pegawai_id !== (int)$userPegawaiId) {
             abort(403, 'Anda bukan pejabat yang berwenang pada tahap persetujuan saat ini.');
         }
 
-        DB::transaction(function () use ($dokumen, $activeStep, $request) {
-            $now = now();
-            $stepHash = hash('sha256', implode('|', [
-                $dokumen->nomor_tiket,
-                $activeStep->id,
-                $activeStep->approver_pegawai_id,
-                $now->toIso8601String(),
+        DB::transaction(function () use ($dokumen, $activeStep,$request) {
+            $now = now();$stepHash = hash('sha256', implode('|', [
+                $dokumen->nomor_tiket,$activeStep->id,
+                $activeStep->approver_pegawai_id,$now->toIso8601String(),
                 config('app.key'),
             ]));
 
             $activeStep->update([
                 'status'                 => 'APPROVED',
-                'password_verified_hash' => hash('sha256', $request->password . $now->timestamp),
+                'password_verified_hash' => hash('sha256', $request->password .$now->timestamp),
                 'step_signature_hash'    => $stepHash,
                 'ip_address'             => $request->ip(),
                 'catatan'                => $request->catatan,
                 'acted_at'               => $now,
             ]);
 
-            $nextStep = ApprovalStep::where('approval_dokumen_id', $dokumen->id)
+            $nextStep = ApprovalStep::where('approval_dokumen_id',$dokumen->id)
                 ->where('step_order', '>', $activeStep->step_order)
                 ->where('status', 'PENDING')
                 ->orderBy('step_order')
                 ->first();
 
             if ($nextStep) {
-                $nextStep->update(['status' => 'ACTIVE']);
-                $dokumen->update([
+                $nextStep->update(['status' => 'ACTIVE']);$dokumen->update([
                     'status'                      => 'DIPROSES',
                     'current_step_order'          => $nextStep->step_order,
                     'current_approver_pegawai_id' => $nextStep->approver_pegawai_id,
@@ -144,24 +138,21 @@ class UnifiedApprovalController extends Controller
                         ]);
                 }
 
-                if (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR']) && Schema::hasTable($dokumen->referensi_tabel)) {
-                    $updateSppd = [];
-                    if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
-                        $updateSppd['status_approval'] = 'Diparaf';
-                    } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
-                        $updateSppd['status'] = 'Diparaf';
+                if (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR']) && Schema::hasTable($dokumen->referensi_tabel)) {$updateSppd = [];
+                    if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {$updateSppd['status_approval'] = 'Diparaf';
+                    } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {$updateSppd['status'] = 'Diparaf';
                     }
                     if (!empty($updateSppd)) {
                         DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updateSppd);
                     }
                 }
             } else {
-                $allApprovedHashes = ApprovalStep::where('approval_dokumen_id', $dokumen->id)
+                $allApprovedHashes = ApprovalStep::where('approval_dokumen_id',$dokumen->id)
                     ->where('status', 'APPROVED')
                     ->pluck('step_signature_hash')
                     ->implode(':');
 
-                $finalSignatureHash = hash('sha256', $dokumen->qr_token . '|' . $allApprovedHashes);
+                $finalSignatureHash = hash('sha256', $dokumen->qr_token . '\vert{}' .$allApprovedHashes);
 
                 $dokumen->update([
                     'status'                      => 'DISETUJUI',
@@ -176,13 +167,13 @@ class UnifiedApprovalController extends Controller
                     RekapPenghasilanBulanan::where('bulan', $tglDok->month)
                         ->where('tahun', $tglDok->year)
                         ->where('status_pencairan', 'Diverifikasi_Kepegawaian')
-                        ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $dokumen->referensi_id))
+                        ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id',$dokumen->referensi_id))
                         ->update([
                             'status_pencairan' => 'Siap_Bayar_Bendahara',
                         ]);
                 } elseif (Schema::hasTable($dokumen->referensi_tabel)) {
                     if ($dokumen->modul === 'MODEL_DK') {
-                        $dk = DB::table('pengajuan_model_dk')->where('id', $dokumen->referensi_id)->first();
+                        $dk = DB::table('pengajuan_model_dk')->where('id',$dokumen->referensi_id)->first();
                         DB::table('pengajuan_model_dk')
                             ->where('id', $dokumen->referensi_id)
                             ->update([
@@ -190,19 +181,59 @@ class UnifiedApprovalController extends Controller
                                 'approve_eselon3_id' => $activeStep->approver_pegawai_id,
                                 'approve_eselon3_at' => $now,
                                 'catatan_eselon3'    => $request->catatan,
-                                'nomor_dokumen'      => $dk->nomor_dokumen ?? ('800/' . str_pad($dokumen->referensi_id, 4, '0', STR_PAD_LEFT) . '/BKD/' . ($dk->tahun_berlaku ?? date('Y'))),
+                                'nomor_dokumen'      => $dk->nomor_dokumen ?? ('800.1.11.11/' . str_pad($dokumen->referensi_id, 3, '0', STR_PAD_LEFT) . '/BKD/' . ($dk->tahun_berlaku ?? date('Y'))),
                             ]);
                     } elseif ($dokumen->modul === 'CUTI') {
                         $cutiModel = PengajuanCutiIzin::find($dokumen->referensi_id);
                         if ($cutiModel) {
-                            $cutiModel->update([
+                            $nomorSurat =$cutiModel->nomor_surat;
+                            $kodeKlasifikasi =$cutiModel->kode_klasifikasi;
+
+                            if (empty($nomorSurat)) {
+                                // Pemetaan jenis cuti ke sub_jenis master_klasifikasi_surat (Perwal 47/2022)
+                                $subJenis =$cutiModel->jenis_cuti_izin === 'Izin_Kontrak'
+                                    ? 'Cuti_Alasan_Penting'
+                                    : $cutiModel->jenis_cuti_izin;
+
+                                $klasifikasi = Schema::hasTable('master_klasifikasi_surat')
+                                    ? DB::table('master_klasifikasi_surat')
+                                        ->where('modul_terkait', 'CUTI')
+                                        ->where('sub_jenis', $subJenis)
+                                        ->first()
+                                    : null;
+
+                                $kodeKlasifikasi =$klasifikasi->kode_klasifikasi ?? '800.1.11.4';
+                                $tahun = date('Y');
+
+                                // Hitung nomor urut terakhir pada tahun berjalan
+                                $existingNumbers = PengajuanCutiIzin::whereYear('tgl_mulai',$tahun)
+                                    ->whereNotNull('nomor_surat')
+                                    ->pluck('nomor_surat');
+
+                                $maxUrut = 0;
+                                foreach ($existingNumbers as$num) {
+                                    if (preg_match('/^(?:800\.1\.11\.\d+|850)\/(\d+)\//', (string) $num, $m)) {$maxUrut = max($maxUrut, (int)$m[1]);
+                                    }
+                                }
+
+                                $urutFormatted = str_pad((string) ($maxUrut + 1), 3, '0', STR_PAD_LEFT);
+                                $nomorSurat = "{$kodeKlasifikasi}/{$urutFormatted}/BKD/{$tahun}";
+                            }
+
+                            $updateCutiData = [
                                 'status_approval' => 'Disetujui_Kaban',
-                                'nomor_surat'     => $cutiModel->nomor_surat ?? ('850/' . str_pad($cutiModel->id, 4, '0', STR_PAD_LEFT) . '/BKD/' . date('Y')),
-                            ]);
+                                'nomor_surat'     => $nomorSurat,
+                            ];
+
+                            if (Schema::hasColumn('pengajuan_cuti_izin', 'kode_klasifikasi')) {
+                                $updateCutiData['kode_klasifikasi'] =$kodeKlasifikasi;
+                            }
+
+                            $cutiModel->update($updateCutiData);
                             app(CutiPresensiService::class)->sinkronisasiKeRekapBulanan($cutiModel);
                         }
                     } elseif ($dokumen->modul === 'TUGAS_BELAJAR') {
-                        $tubel = DB::table('riwayat_tugas_belajar')->where('id', $dokumen->referensi_id)->first();
+                        $tubel = DB::table('riwayat_tugas_belajar')->where('id',$dokumen->referensi_id)->first();
                         if ($tubel) {
                             DB::table('riwayat_tugas_belajar')
                                 ->where('id', $dokumen->referensi_id)
@@ -213,12 +244,9 @@ class UnifiedApprovalController extends Controller
                                     'updated_at'       => $now,
                                 ]);
                         }
-                    } elseif (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR'])) {
-                        $updateSppd = [];
-                        if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
-                            $updateSppd['status_approval'] = 'Disetujui';
-                        } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
-                            $updateSppd['status'] = 'Disetujui';
+                    } elseif (in_array($dokumen->modul, ['SPPD_DALAM', 'SPPD_LUAR'])) {$updateSppd = [];
+                        if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {$updateSppd['status_approval'] = 'Disetujui';
+                        } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {$updateSppd['status'] = 'Disetujui';
                         }
                         if (!empty($updateSppd)) {
                             DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updateSppd);
@@ -239,7 +267,7 @@ class UnifiedApprovalController extends Controller
             : 'Paraf berhasil dibubuhkan dan dokumen diteruskan ke pejabat berikutnya.');
     }
 
-    public function rejectStep(Request $request, $dokumen)
+    public function rejectStep(Request $request,$dokumen)
     {
         $dokumen = $this->resolveDokumen($dokumen);
 
@@ -249,23 +277,21 @@ class UnifiedApprovalController extends Controller
         ]);
 
         $user = auth()->user();
-        $userPegawaiId = $this->resolveUserPegawaiId($user);
-        $hashedPassword = $user->password ?? $user->password_hash ?? '';
+        $userPegawaiId =$this->resolveUserPegawaiId($user);$hashedPassword = $user->password ?? $user->password_hash ?? '';
 
-        if (!Hash::check($request->password, $hashedPassword)) {
+        if (!Hash::check($request->password,$hashedPassword)) {
             return back()->withErrors(['password' => 'Password akun tidak sesuai. Penolakan dibatalkan.']);
         }
 
-        $activeStep = ApprovalStep::where('approval_dokumen_id', $dokumen->id)
+        $activeStep = ApprovalStep::where('approval_dokumen_id',$dokumen->id)
             ->where('status', 'ACTIVE')
             ->firstOrFail();
 
-        if ((int) $activeStep->approver_pegawai_id !== (int) $userPegawaiId) {
+        if ((int) $activeStep->approver_pegawai_id !== (int)$userPegawaiId) {
             abort(403, 'Anda bukan pejabat yang berwenang pada tahap persetujuan saat ini.');
         }
 
-        DB::transaction(function () use ($dokumen, $activeStep, $request) {
-            $activeStep->update([
+        DB::transaction(function () use ($dokumen,$activeStep, $request) {$activeStep->update([
                 'status'     => 'REJECTED',
                 'ip_address' => $request->ip(),
                 'catatan'    => $request->catatan_penolakan,
@@ -283,12 +309,12 @@ class UnifiedApprovalController extends Controller
                 RekapPenghasilanBulanan::where('bulan', $tglDok->month)
                     ->where('tahun', $tglDok->year)
                     ->where('status_pencairan', 'Diverifikasi_Kepegawaian')
-                    ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id', $dokumen->referensi_id))
+                    ->whereHas('pegawai', fn($q) => $q->where('unit_kerja_aktif_id',$dokumen->referensi_id))
                     ->update([
                         'status_pencairan' => 'Draft',
                     ]);
             } elseif ($dokumen->modul === 'TUGAS_BELAJAR' && Schema::hasTable('riwayat_tugas_belajar')) {
-                $tubel = DB::table('riwayat_tugas_belajar')->where('id', $dokumen->referensi_id)->first();
+                $tubel = DB::table('riwayat_tugas_belajar')->where('id',$dokumen->referensi_id)->first();
                 $ketBaru = trim(($tubel->keterangan ?? '') . ' [Ditolak Approval: ' . $request->catatan_penolakan . ']');
                 DB::table('riwayat_tugas_belajar')
                     ->where('id', $dokumen->referensi_id)
@@ -297,15 +323,12 @@ class UnifiedApprovalController extends Controller
                         'keterangan'   => $ketBaru,
                         'updated_at'   => now(),
                     ]);
-            } elseif (Schema::hasTable($dokumen->referensi_tabel)) {
-                $updates = [];
-                if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {
-                    $updates['status_approval'] = 'Ditolak';
-                } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {
-                    $updates['status'] = 'Ditolak';
+            } elseif (Schema::hasTable($dokumen->referensi_tabel)) {$updates = [];
+                if (Schema::hasColumn($dokumen->referensi_tabel, 'status_approval')) {$updates['status_approval'] = 'Ditolak';
+                } elseif (Schema::hasColumn($dokumen->referensi_tabel, 'status')) {$updates['status'] = 'Ditolak';
                 }
                 if (Schema::hasColumn($dokumen->referensi_tabel, 'catatan_penolakan')) {
-                    $updates['catatan_penolakan'] = $request->catatan_penolakan;
+                    $updates['catatan_penolakan'] =$request->catatan_penolakan;
                 }
                 if (!empty($updates)) {
                     DB::table($dokumen->referensi_tabel)->where('id', $dokumen->referensi_id)->update($updates);

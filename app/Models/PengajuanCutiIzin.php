@@ -13,6 +13,7 @@ class PengajuanCutiIzin extends Model
         'pegawai_id',
         'atasan_id',
         'jenis_cuti_izin',
+        'kode_klasifikasi',
         'tgl_mulai',
         'tgl_selesai',
         'jumlah_hari_kerja',

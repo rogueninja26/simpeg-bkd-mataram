@@ -35,26 +35,45 @@
             justify-content: space-between;
         }
 
+        /* Kop Surat Resmi dengan Logo Kota Mataram */
         .kop {
-            text-align: center;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             border-bottom: 3px double #000;
-            padding-bottom: 6px;
+            padding-bottom: 8px;
             margin-bottom: 10px;
+            position: relative;
         }
 
-        .kop h3 {
+        .kop-logo {
+            width: 62px;
+            height: auto;
+            margin-right: 14px;
+            flex-shrink: 0;
+        }
+
+        .kop-text {
+            text-align: center;
+            flex: 1;
+            padding-right: 62px; /* Penyeimbang lebar logo agar teks tepat di tengah kertas */
+        }
+
+        .kop-text h3 {
             margin: 0;
             font-size: 12pt;
             font-weight: bold;
+            letter-spacing: 0.4px;
         }
 
-        .kop h2 {
+        .kop-text h2 {
             margin: 2px 0;
             font-size: 14pt;
             font-weight: bold;
+            letter-spacing: 0.6px;
         }
 
-        .kop p {
+        .kop-text p {
             margin: 1px 0 0 0;
             font-size: 8.5pt;
         }
@@ -246,9 +265,12 @@
     <div class="sheet">
         <div>
             <div class="kop">
-                <h3>PEMERINTAH KOTA MATARAM</h3>
-                <h2>BADAN KEUANGAN DAERAH</h2>
-                <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                <img src="{{ asset('images/logo-kota-mataram.png') }}" alt="Logo Kota Mataram" class="kop-logo">
+                <div class="kop-text">
+                    <h3>PEMERINTAH KOTA MATARAM</h3>
+                    <h2>BADAN KEUANGAN DAERAH</h2>
+                    <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                </div>
             </div>
 
             <div class="judul">

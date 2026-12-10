@@ -40,29 +40,44 @@
             page-break-before: always;
         }
 
-        /* Kop Surat Resmi */
+        /* Kop Surat Resmi dengan Logo Kota Mataram */
         .kop {
-            text-align: center;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             border-bottom: 3px double #000;
             padding-bottom: 8px;
             margin-bottom: 14px;
         }
 
-        .kop h3 {
+        .kop-logo {
+            width: 64px;
+            height: auto;
+            margin-right: 14px;
+            flex-shrink: 0;
+        }
+
+        .kop-text {
+            text-align: center;
+            flex: 1;
+            padding-right: 64px; /* Penyeimbang lebar logo agar teks kop tetap center */
+        }
+
+        .kop-text h3 {
             margin: 0;
             font-size: 12.5pt;
             font-weight: bold;
             letter-spacing: 0.4px;
         }
 
-        .kop h2 {
+        .kop-text h2 {
             margin: 2px 0;
             font-size: 14.5pt;
             font-weight: bold;
             letter-spacing: 0.6px;
         }
 
-        .kop p {
+        .kop-text p {
             margin: 1px 0 0 0;
             font-size: 9pt;
         }
@@ -312,8 +327,11 @@
     }
 
     $isLuarDaerah = ($sppd->kategori_tujuan === \App\Models\SuratTugasSppd::KATEGORI_LUAR_DAERAH);
+    $isAnggaranOpdLain = ($sppd->kategori_tujuan === \App\Models\SuratTugasSppd::KATEGORI_ANGGARAN_OPD_LAIN)
+        || stripos((string) $sppd->sumber_anggaran, 'Anggaran Luar') !== false;
     $jenisSppdText = $isLuarDaerah ? 'PERJALANAN DINAS LUAR DAERAH' : 'PERJALANAN DINAS DALAM DAERAH';
     $hasSppdSheet = !empty($sppd->nomor_sppd);
+    $kodeKlasifikasi = $sppd->kode_klasifikasi ?? '000.1.2.3';
 
     // Muat relasi approval & step berjenjang (Kabid -> Sekretaris -> Kepala Badan)
     $apr = $sppd->approvalDokumen;
@@ -361,7 +379,7 @@
         <div>
             <strong>Format Legal Portrait (8,5" &times; 14") — Arial</strong> &bull;
             Mode: <span>{{ $isBerkelompok ? "Berkelompok ({$jumlahPeserta} Pelaksana)" : 'Sendiri (1 Pelaksana)' }}</span> &bull;
-            <span>{{ $hasSppdSheet ? 'SPT + SPPD BKD' : 'Hanya Surat Perintah Tugas (SPT)' }}</span>
+            <span>{{ $hasSppdSheet ? 'SPT + SPPD BKD' : ($isAnggaranOpdLain ? 'Surat Tugas (Anggaran OPD Lain)' : 'Hanya Surat Perintah Tugas (SPT)') }}</span>
         </div>
         <button type="button" onclick="window.print()" class="btn-print">Cetak / Simpan PDF (Legal)</button>
     </div>
@@ -372,9 +390,12 @@
     <div class="sheet">
         <div>
             <div class="kop">
-                <h3>PEMERINTAH KOTA MATARAM</h3>
-                <h2>BADAN KEUANGAN DAERAH</h2>
-                <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                <img src="{{ asset('images/logo-kota-mataram.png') }}" alt="Logo Kota Mataram" class="kop-logo">
+                <div class="kop-text">
+                    <h3>PEMERINTAH KOTA MATARAM</h3>
+                    <h2>BADAN KEUANGAN DAERAH</h2>
+                    <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                </div>
             </div>
 
             <div class="judul">
@@ -388,8 +409,13 @@
                         <td class="kolom-label">Dasar</td>
                         <td class="kolom-titik">:</td>
                         <td>
-                            1. Dokumen Pelaksanaan Anggaran (DPA) Badan Keuangan Daerah Kota Mataram Tahun Anggaran {{ $tglBerangkat->format('Y') }};<br>
-                            2. Kepentingan Dinas pada Badan Keuangan Daerah Kota Mataram ({{ $sppd->kategori_label }}).
+                            @if($isAnggaranOpdLain)
+                                1. {{ filled($sppd->dasar_surat_opd_lain) ? $sppd->dasar_surat_opd_lain : ('Surat Permintaan / Undangan dari ' . ($sppd->instansi_pemberi_anggaran ?? 'OPD / Instansi Penyelenggara')) }};<br>
+                                2. Kepentingan Dinas pada Badan Keuangan Daerah Kota Mataram.
+                            @else
+                                1. Dokumen Pelaksanaan Anggaran (DPA) Badan Keuangan Daerah Kota Mataram Tahun Anggaran {{ $tglBerangkat->format('Y') }};<br>
+                                2. Kepentingan Dinas pada Badan Keuangan Daerah Kota Mataram ({{ $sppd->kategori_label }}).
+                            @endif
                         </td>
                     </tr>
                     <tr>
@@ -583,15 +609,18 @@
     <div class="sheet page-break">
         <div>
             <div class="kop">
-                <h3>PEMERINTAH KOTA MATARAM</h3>
-                <h2>BADAN KEUANGAN DAERAH</h2>
-                <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                <img src="{{ asset('images/logo-kota-mataram.png') }}" alt="Logo Kota Mataram" class="kop-logo">
+                <div class="kop-text">
+                    <h3>PEMERINTAH KOTA MATARAM</h3>
+                    <h2>BADAN KEUANGAN DAERAH</h2>
+                    <p>Jalan HOS Cokroaminoto No.1 Mataram Barat, Kec. Selaparang, Kota Mataram, Nusa Tenggara Barat</p>
+                </div>
             </div>
 
             <div style="display:flex; justify-content:flex-end; font-size:9pt; margin-bottom:6px;">
                 <table style="border-collapse:collapse;">
                     <tr><td style="width:85px;">Lembar ke</td><td>: I (Satu)</td></tr>
-                    <tr><td>Kode No.</td><td>: {{ $isLuarDaerah ? '094 / LD' : '094 / DD' }}</td></tr>
+                    <tr><td>Kode No.</td><td>: {{ $kodeKlasifikasi }} ({{ $isLuarDaerah ? 'LD' : 'DD' }})</td></tr>
                     <tr><td>Nomor SPPD</td><td>: <strong>{{ $sppd->nomor_sppd }}</strong></td></tr>
                 </table>
             </div>

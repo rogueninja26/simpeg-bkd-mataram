@@ -18,24 +18,30 @@ class StoreSppdRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'nomor_st'             => ['required', 'string', 'max:100'],
-            'nomor_sppd'           => ['nullable', 'string', 'max:100'],
-            'maksud_perjalanan'    => ['required', 'string'],
-            'kategori_tujuan'      => [
+            'jenis_dokumen'             => ['nullable', 'string', Rule::in(['HANYA_ST', 'ST_DAN_SPPD_BKD', 'ST_BIAYA_LUAR'])],
+            'kode_klasifikasi'          => ['nullable', 'string', 'max:30'],
+            'nomor_st'                  => ['required', 'string', 'max:100'],
+            'nomor_sppd'                => ['nullable', 'string', 'max:100'],
+            'maksud_perjalanan'         => ['required', 'string'],
+            'kategori_tujuan'           => [
                 'required',
                 Rule::in([
                     SuratTugasSppd::KATEGORI_DALAM_KOTA,
                     SuratTugasSppd::KATEGORI_LUAR_DAERAH,
+                    SuratTugasSppd::KATEGORI_ANGGARAN_OPD_LAIN,
                 ]),
             ],
-            'lokasi_tujuan'        => ['required', 'string', 'max:150'],
-            'tgl_berangkat'        => ['required', 'date'],
-            'tgl_kembali'          => ['required', 'date', 'after_or_equal:tgl_berangkat'],
-            'sumber_anggaran'      => ['nullable', 'string', 'max:150'],
-            'file_st'              => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
-            'peserta'              => ['required', 'array', 'min:1'],
-            'peserta.*.pegawai_id' => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
-            'peserta.*.peran_tim'  => [
+            'lokasi_tujuan'             => ['required', 'string', 'max:150'],
+            'tgl_berangkat'             => ['required', 'date'],
+            'tgl_kembali'               => ['required', 'date', 'after_or_equal:tgl_berangkat'],
+            'sumber_anggaran'           => ['nullable', 'string', 'max:150'],
+            'instansi_anggaran_luar'    => ['nullable', 'string', 'max:200'],
+            'instansi_pemberi_anggaran' => ['nullable', 'string', 'max:200'],
+            'dasar_surat_opd_lain'      => ['nullable', 'string', 'max:500'],
+            'file_st'                   => ['nullable', 'file', 'mimes:pdf', 'max:5120'],
+            'peserta'                   => ['required', 'array', 'min:1'],
+            'peserta.*.pegawai_id'      => ['required', 'integer', 'distinct', 'exists:pegawai,id'],
+            'peserta.*.peran_tim'       => [
                 'required',
                 Rule::in([
                     SppdPeserta::PERAN_PENANGGUNG_JAWAB,

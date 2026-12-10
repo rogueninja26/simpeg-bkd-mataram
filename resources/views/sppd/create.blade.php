@@ -12,7 +12,7 @@
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Terbitkan Surat Tugas &amp; SPPD</h1>
             <p class="text-sm text-slate-500 mt-1">
-                Nomor ST terbit otomatis; Nomor SPPD terbit otomatis khusus pilihan Surat Tugas + SPPD BKD.
+                Nomor ST terbit otomatis (Kode Klasifikasi Perwal 47/2022: <strong>000.1.2.3</strong>); Nomor SPPD terbit otomatis khusus pilihan Surat Tugas + SPPD BKD.
             </p>
         </div>
         <a href="{{ route('sppd.index') }}"
@@ -82,7 +82,7 @@
                     Nomor Surat Tugas (ST) — Otomatis
                 </label>
                 <input type="text" name="nomor_st" id="input_nomor_st"
-                       value="{{ old('nomor_st', $previewNomorSt ?? '090/001/BKD/' . date('Y')) }}"
+                       value="{{ old('nomor_st', $previewNomorSt ?? '000.1.2.3/001/BKD/' . date('Y')) }}"
                        readonly
                        class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-semibold">
             </div>
@@ -92,7 +92,7 @@
                     Nomor SPPD — Otomatis (Opsi 2)
                 </label>
                 <input type="text" name="nomor_sppd" id="input_nomor_sppd"
-                       value="{{ old('nomor_sppd', $previewNomorSppd ?? '094/001/BKD/' . date('Y')) }}"
+                       value="{{ old('nomor_sppd', $previewNomorSppd ?? '000.1.2.3/001/SPPD-BKD/' . date('Y')) }}"
                        readonly
                        class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-semibold">
             </div>
@@ -148,11 +148,21 @@
                 </label>
                 <input type="text" name="instansi_anggaran_luar" id="input_instansi_luar"
                        value="{{ old('instansi_anggaran_luar') }}"
-                       placeholder="Contoh: Kementerian Keuangan / Panitia Penyelenggara"
+                       placeholder="Contoh: Kementerian Keuangan / BPKP Perwakilan NTB"
                        class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/30">
             </div>
 
-            <div>
+            <div id="wrap_dasar_surat_luar" class="hidden md:col-span-2">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Dasar Surat Undangan / Permintaan OPD Lain (Tercetak pada Bagian "Dasar" ST)
+                </label>
+                <input type="text" name="dasar_surat_opd_lain" id="input_dasar_surat_luar"
+                       value="{{ old('dasar_surat_opd_lain') }}"
+                       placeholder="Contoh: Surat Kepala BKPSDM Kota Mataram Nomor 800/123/BKPSDM/2026 tanggal 05 Desember 2026 perihal Undangan Rapat"
+                       class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary/30">
+            </div>
+
+            <div class="md:col-span-2">
                 <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Unggah Scan ST / Undangan (PDF, Maks 5MB)
                 </label>
@@ -270,7 +280,7 @@
 @push('scripts')
 <script>
     let pesertaIndex = {{ count($oldPeserta) }};
-    const defaultSppdPreview = @json($previewNomorSppd ?? '094/001/BKD/' . date('Y'));
+    const defaultSppdPreview = @json($previewNomorSppd ?? '000.1.2.3/001/SPPD-BKD/' . date('Y'));
 
     function getJenisDokumen() {
         const checked = document.querySelector('input[name="jenis_dokumen"]:checked');
@@ -299,6 +309,7 @@
         const wrapAnggaran = document.getElementById('wrap_sumber_anggaran');
         const inputAnggaran = document.getElementById('input_sumber_anggaran');
         const wrapInstansiLuar = document.getElementById('wrap_instansi_luar');
+        const wrapDasarSuratLuar = document.getElementById('wrap_dasar_surat_luar');
         const btnSubmit = document.getElementById('btn-submit-dokumen');
 
         document.querySelectorAll('input[name="jenis_dokumen"]').forEach(radio => {
@@ -321,18 +332,21 @@
                 inputAnggaran.value = 'DPA BKD Kota Mataram';
             }
             wrapInstansiLuar.classList.add('hidden');
+            wrapDasarSuratLuar.classList.add('hidden');
             btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[19px]">save</span> Simpan & Terbitkan ST + SPPD';
         } else if (jenis === 'ST_BIAYA_LUAR') {
             wrapSppd.classList.add('hidden');
             inputSppd.value = '';
             wrapAnggaran.classList.add('hidden');
             wrapInstansiLuar.classList.remove('hidden');
+            wrapDasarSuratLuar.classList.remove('hidden');
             btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[19px]">save</span> Simpan & Terbitkan ST (Biaya Luar OPD)';
         } else {
             wrapSppd.classList.add('hidden');
             inputSppd.value = '';
             wrapAnggaran.classList.add('hidden');
             wrapInstansiLuar.classList.add('hidden');
+            wrapDasarSuratLuar.classList.add('hidden');
             inputAnggaran.value = 'Tanpa Biaya SPPD (Hanya Surat Tugas)';
             btnSubmit.innerHTML = '<span class="material-symbols-outlined text-[19px]">save</span> Simpan & Terbitkan Surat Tugas';
         }

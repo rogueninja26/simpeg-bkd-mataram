@@ -9,12 +9,14 @@ use Carbon\Carbon;
 class SuratTugasSppd extends Model
 {
     protected $table = 'surat_tugas_sppd';
-    public $timestamps = false;
+    public $timestamps = true;
 
-    public const KATEGORI_DALAM_KOTA = 'Dalam_Kota';
-    public const KATEGORI_LUAR_DAERAH = 'Luar_Daerah';
+    public const KATEGORI_DALAM_KOTA        = 'Dalam_Kota';
+    public const KATEGORI_LUAR_DAERAH       = 'Luar_Daerah';
+    public const KATEGORI_ANGGARAN_OPD_LAIN = 'Anggaran_OPD_Lain';
 
     protected $fillable = [
+        'kode_klasifikasi',
         'nomor_st',
         'nomor_sppd',
         'maksud_perjalanan',
@@ -23,7 +25,10 @@ class SuratTugasSppd extends Model
         'tgl_berangkat',
         'tgl_kembali',
         'sumber_anggaran',
+        'instansi_pemberi_anggaran',
+        'dasar_surat_opd_lain',
         'file_st_path',
+        'file_sppd_path',
     ];
 
     protected $casts = [
@@ -45,7 +50,7 @@ class SuratTugasSppd extends Model
     /**
      * Scope RBAC: Pegawai biasa hanya melihat SPPD di mana dirinya tercatat sebagai peserta.
      */
-    public function scopeAccessibleBy(Builder $query,$user): Builder
+    public function scopeAccessibleBy(Builder $query, $user): Builder
     {
         $roleName = optional($user->role)->nama_role;
 
@@ -56,7 +61,7 @@ class SuratTugasSppd extends Model
         $pegawaiId = optional($user->pegawai)->id;
 
         return $query->whereHas('peserta', function (Builder $q) use ($pegawaiId) {
-            $q->where('pegawai_id',$pegawaiId ?? 0);
+            $q->where('pegawai_id', $pegawaiId ?? 0);
         });
     }
 
@@ -70,10 +75,15 @@ class SuratTugasSppd extends Model
 
     public function getKategoriLabelAttribute(): string
     {
-        return $this->kategori_tujuan === self::KATEGORI_LUAR_DAERAH
-            ? 'Luar Daerah'
-            : 'Dalam Kota';
+        if ($this->kategori_tujuan === self::KATEGORI_LUAR_DAERAH) {
+            return 'Luar Daerah';
+        }
+        if ($this->kategori_tujuan === self::KATEGORI_ANGGARAN_OPD_LAIN) {
+            return 'Anggaran OPD Lain';
+        }
+        return 'Dalam Kota';
     }
+
     public function approvalDokumen()
     {
         return $this->hasOne(ApprovalDokumen::class, 'referensi_id')
